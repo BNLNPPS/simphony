@@ -55,9 +55,12 @@ steps.
 Simphony examples feed the GPU simulation in three common ways:
 
 - Charged-particle events in Geant4 collect Cerenkov and, where supported,
-  scintillation gensteps. `GPUCerenkov` and `GPURaytrace` use this path.
+  scintillation gensteps. `GPUCerenkov`, `GPURaytrace`, and `simg4ox --particle`
+  use this path.
 - Torch-source applications generate optical photons directly from the JSON
   configuration described below.
+- `GPUPhotonFileSource` reads initial photons from a plain text file, one
+  photon per line.
 
 The [examples guide](../examples/README.md#application-capabilities) compares
 the executable-level capabilities, including whether Geant4 optical-photon

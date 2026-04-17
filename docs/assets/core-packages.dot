@@ -1,0 +1,30 @@
+// From the repository root, render with:
+// dot -Tsvg docs/assets/core-packages.dot -o docs/assets/core-packages.svg
+digraph packages {
+    graph [rankdir=LR, bgcolor="white", pad=0.25, nodesep=0.48, ranksep=0.72, outputorder=edgesfirst];
+    node [
+        shape=box, style="rounded,filled", fillcolor="#edf5fa", color="#5c859e",
+        fontcolor="#16374c", fontname="Helvetica", fontsize=14, margin="0.17,0.11"
+    ];
+    edge [color="#536e81", arrowsize=0.75, penwidth=1.25];
+
+    src       [label=<<B>src/</B><BR/>Command-line applications<BR/>and event dispatch>];
+    "src/api" [label=<<B>src/api/</B><BR/>Public runtime for detector<BR/>setup and event simulation>];
+    u4        [label=<<B>u4/</B><BR/>Translates Geant4 geometry,<BR/>materials, and optical surfaces>];
+    CSG       [label=<<B>CSG/</B><BR/>Stores detector shapes and<BR/>computes ray intersections>];
+    CSGOptiX  [label=<<B>CSGOptiX/</B><BR/>Traces rays on the GPU<BR/>to find the next boundary>];
+    qudarap   [label=<<B>qudarap/</B><BR/>Generates optical photons<BR/>and models their interactions>];
+    sysrap    [label=<<B>sysrap/</B><BR/>Defines shared geometry,<BR/>photon, and event data>];
+
+    CSG -> sysrap [dir=both];
+    CSGOptiX -> CSG;
+    CSGOptiX -> qudarap [dir=both];
+    CSGOptiX -> sysrap [dir=both];
+    qudarap -> sysrap;
+    src -> CSGOptiX;
+    src -> sysrap;
+    "src/api" -> CSG;
+    "src/api" -> CSGOptiX;
+    "src/api" -> u4 [dir=both];
+    u4 -> sysrap;
+}

@@ -7,7 +7,7 @@ Simphony provides several examples demonstrating GPU-accelerated optical photon 
 | `simphox` | Optical photons (torch) | None | External project build and CPU/GPU photon generation smoke test |
 | `GPUCerenkov` | Cerenkov only | Simple nested boxes (raindrop) | Basic Cerenkov testing |
 | `GPURaytrace` | Cerenkov + Scintillation | 8x8 CsI crystal + SiPM array | Realistic detector simulation |
-| `simg4ox` | Optical photons (torch) | Supported GDML | Serial/MT G4 + GPU side-by-side validation |
+| `simg4ox` | Torch photons or charged primaries | Supported GDML | Compare CPU and GPU torch hits, or offload light from charged tracks |
 | `GPUPhotonSourceMinimal` | Optical photons (torch) | Supported GDML | GPU-only test |
 | `GPUPhotonFileSource` | Optical photons (text file) | Supported GDML | GPU-only, user-defined photons from file |
 | WLS test | Wavelength shifting | WLS sphere + detector shell | Validate GPU WLS physics |
@@ -74,13 +74,10 @@ Geant4 optical-photon tracking is also run for validation.
 interactions and pass them to Simphony for GPU photon generation and tracing.
 `simg4ox` accepts a torch configuration or charged particles (`--particle`)
 for Cerenkov and scintillation gensteps. `GPUPhotonSourceMinimal` uses a
-torch configuration. `simg4ox` runs both G4 and GPU tracking for
-validation, while `GPUPhotonSourceMinimal` keeps only the GPU path.
+torch configuration. In torch mode, `simg4ox` tracks the same starting photons
+on the CPU and GPU for comparison. In charged mode, Geant4 tracks the primary
+particles and the GPU generates and transports the optical photons.
 `GPUPhotonFileSource` reads user-defined photons from a text file.
-
-For `simg4ox`, multithreading applies to Geant4 CPU tracking. Its process-wide
-Opticks event context is protected by serializing GPU launches in event-ID
-order.
 
 ### Example 1: simphox (External build smoke test)
 
@@ -172,7 +169,9 @@ selects GPU hits from the corresponding optical-boundary result.
 | `-m, --macro` | Path to G4 macro | `run.mac` |
 | `-i, --interactive` | Open interactive viewer | off |
 | `-s, --seed` | Fixed random seed | Geant4 default |
-| `-t, --threads` | Geant4 CPU threads; `1` selects the serial run manager | `1` |
+| `-t, --threads` | Geant4 CPU threads (`1` selects the serial run manager) | `1` |
+| `--particle` | Geant4 primary particle name, e.g. `e-`, for charged-particle offload | torch source |
+| `--gpu-dispatch` | How events reach a GPU (`auto`, `direct`, or `pool`) | `auto` |
 
 The same executable supports serial and multi-threaded Geant4 runs:
 
@@ -189,12 +188,11 @@ the serial or MT run-manager type before Geant4 reads a macro. The example
 `tests/run_mt.mac` contains the remaining run initialization and event-count
 commands.
 
-In MT mode, Geant4 actions and sensitive detectors are worker-local and the
-run-wide results are merged in event-ID order. Opticks currently exposes one
-process-wide GPU event context, so GPU launches are serialized in that same
-order while Geant4 CPU tracking remains multi-threaded. Full CPU-side Opticks
-photon-history recording remains available in serial mode; both modes write
-the run-wide hit arrays below.
+In multithreaded runs, each Geant4 worker has its own actions and sensitive
+detectors. Workers share a single GPU in turn or, when several GPUs are
+visible, send events to separate GPU helpers by default. The application merges
+the results in event-ID order. Full CPU photon histories are available in
+serial torch runs. [Event processing and GPU dispatch](../docs/architecture.md#how-cpu-threads-and-gpus-share-events)
 
 **Output:**
 
