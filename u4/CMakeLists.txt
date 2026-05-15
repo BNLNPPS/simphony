@@ -18,9 +18,6 @@ set(SOURCES
     U4Random.cc
     U4SensitiveDetector.cc
 
-    ShimG4OpAbsorption.cc
-    ShimG4OpRayleigh.cc
-
     U4Physics.cc
 )
 
@@ -74,9 +71,6 @@ set(HEADERS
 
     U4Navigator.h
     U4Simtrace.h
-
-    ShimG4OpAbsorption.hh
-    ShimG4OpRayleigh.hh
 
     U4Physics.hh
 
