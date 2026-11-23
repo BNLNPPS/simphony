@@ -60,6 +60,7 @@
 #include "EventBuffer.h"
 #include "GpuDirectory.h"
 #include "GpuEventPool.h"
+#include "GpuThreadPool.h"
 #include "RunOutput.h"
 #include "simphony.h"
 #include "sysrap/NP.hh"
@@ -185,12 +186,14 @@ struct DetectorConstruction : G4VUserDetectorConstruction
     std::filesystem::path     gdml_file_;
     G4GDMLParser              parser_;
     const simphony::Config&   config_;
+    bool                      use_threads_;
     simphony::GpuPoolOptions* gpu_options_;
 
-    DetectorConstruction(std::filesystem::path gdml_file, const simphony::Config& config,
+    DetectorConstruction(std::filesystem::path gdml_file, const simphony::Config& config, bool use_threads,
                          simphony::GpuPoolOptions* gpu_options) :
         gdml_file_(std::move(gdml_file)),
         config_(config),
+        use_threads_(use_threads),
         gpu_options_(gpu_options)
     {
     }
@@ -207,7 +210,7 @@ struct DetectorConstruction : G4VUserDetectorConstruction
             parser_.Read(gdml_file_.string(), false);
             G4VPhysicalVolume*        world = parser_.GetWorldVolume();
             simphony::GeometryOptions options;
-            if (gpu_options_)
+            if (gpu_options_ || use_threads_)
                 options.gpu = simphony::GpuRequirement::Disabled;
             simphony::initialize(world, options);
             if (gpu_options_)
@@ -425,6 +428,7 @@ struct Simg4oxSharedState
     G4int                   next_gpu_event{0};
     std::optional<simphony::GpuPoolOptions>           gpu_options;
     std::unique_ptr<simphony::GpuEventPool>           gpu_pool;
+    std::unique_ptr<simphony::GpuThreadPool>          thread_pool;
     std::vector<simphony::GpuDevice>                  gpu_devices;
     std::once_flag                                    gpu_snapshot_cleanup;
     EventTimingRecorder*                              master_timing{nullptr};
@@ -527,17 +531,6 @@ struct EventAction : G4UserEventAction
             sev->beginOfEvent(event->GetEventID());
     }
 
-    static std::vector<sphoton> CollectGPUHits(SEvt* sev_gpu)
-    {
-        const size_t         num_gpu_hits = sev_gpu->getNumHit();
-        std::vector<sphoton> gpu_hits(num_gpu_hits);
-
-        for (size_t idx = 0; idx < num_gpu_hits; idx++)
-            sev_gpu->getHit(gpu_hits[idx], idx);
-
-        return gpu_hits;
-    }
-
     static std::vector<sphoton> CollectG4Hits(const G4Event* event)
     {
         G4HCofThisEvent* hce = event->GetHCofThisEvent();
@@ -623,40 +616,12 @@ struct EventAction : G4UserEventAction
         if (timing)
             timing->BeginGpu();
 
-        // The matched serial control and MT workers both preserve event-local
-        // torch input until acquisition of the process-global GPU event gate.
-        if (input && has_gpu_work)
-        {
-            if (const auto* photons = std::get_if<std::vector<sphoton>>(&input->records))
-            {
-                shared_state->input_photon = MakePhotonArray(*photons);
-                SEvt::SetInputPhoton(shared_state->input_photon.get());
-            }
-            else
-            {
-                SEvt* gpu_event = SEvt::Get_EGPU();
-                for (auto& genstep : std::get<std::vector<quad6>>(input->records))
-                    gpu_event->addGenstep(genstep);
-            }
-        }
-
-        std::vector<sphoton> gpu_hits;
+        simphony::GpuEventResult result;
         if (has_gpu_work)
         {
-            simphony::simulate(event_id, false);
-            cudaDeviceSynchronize();
-
-            if (timing)
-                timing->EndGpu();
-
-            SEvt*      sev_gpu = SEvt::Get_EGPU();
-            const auto num_gpu_photons = sev_gpu->getNumPhotonCollected();
+            result = simphony::SimulateGpuEvent(event_id, input ? &*input : nullptr, shared_state->input_photon, timing);
             G4cout << "EventAction::SimulateOnGPU: Event " << event_id
-                   << ": Simulated GPU photons: " << num_gpu_photons << G4endl;
-            gpu_hits = CollectGPUHits(sev_gpu);
-            // QSim::reset ends the EGPU event; particle-source mode must not
-            // end its aliased SEvt a second time.
-            simphony::reset(event_id);
+                   << ": Simulated GPU photons: " << result.photons << G4endl;
         }
         else if (timing)
             timing->EndGpu();
@@ -673,7 +638,7 @@ struct EventAction : G4UserEventAction
         if (order_gpu_events)
             shared_state->gpu_turn.notify_all();
 
-        return gpu_hits;
+        return std::move(result.hits);
     }
 
     void EndOfEventAction(const G4Event* event) override
@@ -706,16 +671,22 @@ struct EventAction : G4UserEventAction
         if (timing)
             timing->SubmitGpu(num_gensteps, num_photons);
 
-        auto gpu_hits = SimulateOnGPU(event_id, particle_source ? num_gensteps > 0 : num_photons > 0, std::move(input));
-
-        G4cout << "EventAction::EndOfEventAction: Event " << event_id
-               << ": Collected GPU hits: " << gpu_hits.size() << G4endl;
-        G4cout << "EventAction::EndOfEventAction: Event " << event_id
-               << ": Collected G4  hits: " << g4_hits.size() << G4endl;
-
-        const size_t num_gpu_hits = gpu_hits.size();
+        const bool   has_gpu_work = particle_source ? num_gensteps > 0 : num_photons > 0;
+        auto*        run = static_cast<Simg4oxRun*>(G4RunManager::GetRunManager()->GetNonConstCurrentRun());
         const size_t num_g4_hits = g4_hits.size();
-        auto* run = static_cast<Simg4oxRun*>(G4RunManager::GetRunManager()->GetNonConstCurrentRun());
+        G4cout << "EventAction::EndOfEventAction: Event " << event_id
+               << ": Collected G4  hits: " << num_g4_hits << G4endl;
+        if (shared_state->thread_pool && has_gpu_work)
+        {
+            run->AddEvent(event_id, {}, std::move(g4_hits));
+            shared_state->thread_pool->Submit(std::move(*input), num_g4_hits, timing);
+            return;
+        }
+
+        auto gpu_hits = SimulateOnGPU(event_id, has_gpu_work, std::move(input));
+        const size_t num_gpu_hits = gpu_hits.size();
+        G4cout << "EventAction::EndOfEventAction: Event " << event_id
+               << ": Collected GPU hits: " << num_gpu_hits << G4endl;
         run->AddEvent(event_id, std::move(gpu_hits), std::move(g4_hits));
         if (timing)
             timing->EndEvent(num_gpu_hits, num_g4_hits);
@@ -1017,21 +988,22 @@ struct RunAction : G4UserRunAction
                 timing->BeginRunFrom(*shared_state->master_timing);
             return;
         }
-        if (!G4Threading::IsWorkerThread())
+        G4OpticalParameters* optical = G4OpticalParameters::Instance();
+        if (particle_source &&
+            (optical->GetCerenkovStackPhotons() || optical->GetScintStackPhotons()))
         {
-            G4OpticalParameters* optical = G4OpticalParameters::Instance();
-            if (particle_source &&
-                (optical->GetCerenkovStackPhotons() || optical->GetScintStackPhotons()))
-            {
-                G4Exception(
-                    "RunAction::BeginOfRunAction", "ParticleSourceStackPhotons", FatalException,
-                    "Particle-source mode requires Cerenkov and scintillation photon stacking to remain disabled");
-                return;
-            }
-            shared_state->BeginRun(run->GetRunID());
-            if (timing)
-                timing->BeginRun();
+            G4Exception(
+                "RunAction::BeginOfRunAction", "ParticleSourceStackPhotons", FatalException,
+                "Particle-source mode requires Cerenkov and scintillation photon stacking to remain disabled");
+            return;
         }
+        shared_state->BeginRun(run->GetRunID());
+        if (timing_metadata.gpu_threads && !shared_state->thread_pool)
+            shared_state->thread_pool = std::make_unique<simphony::GpuThreadPool>(shared_state->gpu_devices);
+        if (timing)
+            timing->BeginRun();
+        if (shared_state->thread_pool)
+            shared_state->thread_pool->BeginRun(timing);
     }
 
     static void SaveHits(const std::vector<sphoton>& source, const std::filesystem::path& path)
@@ -1056,7 +1028,7 @@ struct RunAction : G4UserRunAction
                 shared_state->gpu_pool.reset();
             }
             const auto* simg4ox_run = static_cast<const Simg4oxRun*>(run);
-            auto        gpu_hits = simg4ox_run->GPUHits();
+            auto        gpu_hits = shared_state->thread_pool ? shared_state->thread_pool->FinishRun(timing) : simg4ox_run->GPUHits();
             auto        g4_hits = simg4ox_run->G4Hits();
 
             simphony::RunOutput output;
@@ -1064,6 +1036,7 @@ struct RunAction : G4UserRunAction
             SaveHits(g4_hits, output.Stage(cfg.output_dir / "g_hits.npy"));
             if (timing)
             {
+                timing_metadata.run_id = run->GetRunID();
                 shared_state->MergeTimings();
                 const auto csv = output.Stage(timing->output());
                 const auto manifest = output.Stage(timing->ManifestPath());
@@ -1132,7 +1105,7 @@ struct ActionInitialization : G4VUserActionInitialization
 
         SetUserAction(new PrimaryGenerator(cfg, sev, primary, local_timing));
         SetUserAction(new RunAction(cfg, shared_state, primary.enabled, local_timing, timing_metadata));
-        SetUserAction(new EventAction(sev, shared_state, multithreaded, primary.enabled, local_timing));
+        SetUserAction(new EventAction(sev, shared_state, multithreaded && !timing_metadata.gpu_threads, primary.enabled, local_timing));
         SetUserAction(new TrackingAction(sev));
 
         if (sev || primary.enabled)

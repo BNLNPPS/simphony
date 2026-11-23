@@ -124,20 +124,26 @@ add_simg4ox_integration_test(zero_genstep_profile)
 add_simg4ox_integration_test(particle_stacking_rejected)
 
 if(Geant4_multithreaded_FOUND)
-    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero)
-        set(CHARGED_WORKDIR "${CMAKE_CURRENT_BINARY_DIR}/simg4ox_charged_mt/${CHARGED_CASE}")
+    function(add_charged_mt_test SUITE CHARGED_CASE DISPATCH)
+        set(CHARGED_WORKDIR "${CMAKE_CURRENT_BINARY_DIR}/${SUITE}/${CHARGED_CASE}")
         file(MAKE_DIRECTORY "${CHARGED_WORKDIR}")
         add_test(
-            NAME "Integration.simg4ox_charged_mt.${CHARGED_CASE}"
+            NAME "Integration.${SUITE}.${CHARGED_CASE}"
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_charged_multithread.py
-                    $<TARGET_FILE:simg4ox> "${CHARGED_CASE}"
+                    $<TARGET_FILE:simg4ox> "${CHARGED_CASE}" --dispatch "${DISPATCH}"
         )
-        set_tests_properties("Integration.simg4ox_charged_mt.${CHARGED_CASE}" PROPERTIES
+        set_tests_properties("Integration.${SUITE}.${CHARGED_CASE}" PROPERTIES
             WORKING_DIRECTORY "${CHARGED_WORKDIR}"
             LABELS "integration;multithread;timing"
             TIMEOUT 240
         )
+    endfunction()
+    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero)
+        add_charged_mt_test(simg4ox_charged_mt "${CHARGED_CASE}" direct)
+    endforeach()
+    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero oversized worker_failure)
+        add_charged_mt_test(simg4ox_charged_threads "${CHARGED_CASE}" threads)
     endforeach()
 endif()
 
@@ -288,6 +294,14 @@ endfunction()
 add_simg4ox_worker_timing_test(Integration.simg4ox_serial_control 1)
 if(Geant4_multithreaded_FOUND)
     add_simg4ox_worker_timing_test(Integration.simg4ox_multithread 2)
+    foreach(source IN ITEMS torch cerenkov scintillation zero)
+        set(test_name "Integration.simg4ox_native_multi_gpu.${source}")
+        add_test(NAME ${test_name}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_native_multi_gpu.py
+                    $<TARGET_FILE:simg4ox> $<TARGET_FILE:SEventDeviceConfigTest> ${source})
+        set_tests_properties(${test_name} PROPERTIES
+            LABELS "integration;multi-gpu" SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 600)
+    endforeach()
 endif()
 
 add_executable(GpuWorkerProtocolTest GpuWorkerProtocolTest.cc)

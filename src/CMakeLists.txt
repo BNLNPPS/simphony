@@ -30,7 +30,7 @@ target_include_directories(simg4ox_gpu_pool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(simg4ox_gpu_pool PUBLIC SysRap)
 
 # simg4ox supports torch and charged primaries with serial/MT Geant4
-add_executable(simg4ox simg4ox.cpp GpuWorker.cc g4app.h)
+add_executable(simg4ox simg4ox.cpp GpuWorker.cc GpuThreadPool.cc g4app.h)
 target_compile_definitions(simg4ox PRIVATE SIMPHONY_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(simg4ox simg4ox_gpu_pool SysRap ${Geant4_LIBRARIES} simphony simphony_argparse)

@@ -81,7 +81,7 @@ Use `--no-cpu-recorder` with the optical torch source to compare serial and MT
 execution with the same CPU recording behavior. Both paths then omit the full
 CPU SEvt history/stepping recorder while retaining normal Geant4 tracking,
 velocity handling, and sensitive-detector hit collection. MT always uses this
-recording mode. The flag is rejected with `--particle`. Charged MT workers collect
+recording mode. The flag is rejected with `--particle`. In direct mode, charged MT workers collect
 Cerenkov/scintillation gensteps in event-local buffers and transfer them to EGPU
 only after acquiring the GPU gate. Each worker waits for its event's GPU result;
 other workers can continue charged tracking. Genstep staging under that gate is
@@ -142,20 +142,27 @@ incomplete events, duplicate event IDs, and different run origins.
 The appended `worker_id` column is the Geant4 worker index in MT and `-1` in
 serial execution; `num_threads` records the configured worker count. The
 manifest also records `num_threads`, `cpu_recorder_enabled`, `torch_seed`, and
-`run_origin_steady_ns`. Serial dispatch remains `blocking`; MT dispatch is
+`run_origin_steady_ns`. Serial dispatch is `blocking`. MT dispatch with the direct or helper backend is
 `synchronous` because workers remain occupied through the GPU queue and
 GPU-dependent post work. In the direct backend, GPU launches and lock-held cleanup
 remain serialized in event-ID order. With the CPU recorder disabled, host input-photon setup is
 performed after gate acquisition and included in the measured GPU service.
 
-Thread CPU intervals describe the calling event worker. Process CPU intervals
+With `--gpu-dispatch threads`, the manifest reports `dispatch_mode=asynchronous`.
+The interval from `gpu_submit_time_offset_s` to `cpu_end_time_offset_s` measures
+the producer’s wait for queue space. GPU service runs from `gpu_service_start_offset_s`
+to `gpu_service_end_offset_s`, followed by hit collection and reset through
+`gpu_cleanup_end_offset_s`. Empty events leave those three fields blank.
+
+Thread CPU intervals cover the Geant4 worker before submission and the GPU
+thread after transport for queued events. Other events use the calling worker. Process CPU intervals
 include concurrent work by other threads and must not be summed as independent
 per-event CPU demand in MT runs.
 
 The exact event CSV header is:
 
 ```text
-scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads
+scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch
 ```
 
 All `*_time`, `*_offset_s`, `*_runtime_s`, `*_delay_s`, and CPU values are
@@ -338,6 +345,17 @@ workers and automatically dispatches to the GPUs visible on the host.
 ```sh
 simg4ox --threads 8 --gdml geom.gdml --macro run.mac
 ```
+
+To run transport in the same process, select native GPU threads explicitly.
+
+```sh
+simg4ox --threads 8 --gpu-dispatch threads --gdml geom.gdml --macro run.mac
+```
+
+This mode starts one service thread per visible GPU. Each Geant4 worker queues
+its event and can start the next event as soon as the queue accepts it. The
+queue holds one waiting event per GPU in addition to the events in service.
+The run drains the queue before publishing hits in event-ID order.
 
 Each helper runs the same `simg4ox` executable in an internal GPU worker mode.
 The parent owns the Geant4 event simulation. Its workers produce event-local

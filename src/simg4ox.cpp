@@ -76,7 +76,7 @@ int main(int argc, char** argv)
         .scan<'i', int>();
 
     program.add_argument("--gpu-dispatch")
-        .help("GPU dispatch: auto uses a helper per visible GPU for MT jobs; direct uses the first GPU; pool forces helpers")
+        .help("GPU dispatch: auto uses a helper per visible GPU for MT jobs; direct uses the first GPU; pool forces helpers; threads queues MT events on per-device GPU threads")
         .default_value(std::string("auto"));
     program.add_argument("--gpu-timeout")
         .help("positive helper startup/request timeout in seconds")
@@ -123,14 +123,14 @@ int main(int argc, char** argv)
 
     const auto   gpu_dispatch = program.get<std::string>("--gpu-dispatch");
     const double gpu_timeout = program.get<double>("--gpu-timeout");
-    if (gpu_dispatch != "auto" && gpu_dispatch != "direct" && gpu_dispatch != "pool")
+    if (gpu_dispatch != "auto" && gpu_dispatch != "direct" && gpu_dispatch != "pool" && gpu_dispatch != "threads")
     {
-        std::cerr << "--gpu-dispatch must be auto, direct, or pool" << std::endl;
+        std::cerr << "--gpu-dispatch must be auto, direct, pool, or threads" << std::endl;
         return EXIT_FAILURE;
     }
-    if (gpu_dispatch == "pool" && num_threads == 1)
+    if ((gpu_dispatch == "pool" || gpu_dispatch == "threads") && num_threads == 1)
     {
-        std::cerr << "--gpu-dispatch pool requires --threads > 1" << std::endl;
+        std::cerr << "--gpu-dispatch " << gpu_dispatch << " requires --threads > 1" << std::endl;
         return EXIT_FAILURE;
     }
     if (!std::isfinite(gpu_timeout) || gpu_timeout <= 0)
@@ -186,7 +186,8 @@ int main(int argc, char** argv)
     }
     const bool use_gpu_pool = num_threads > 1 &&
                               (gpu_dispatch == "pool" || (gpu_dispatch == "auto" && visible_devices.size() > 1));
-    std::vector<simphony::GpuDevice> used_devices = use_gpu_pool
+    const bool use_threads = gpu_dispatch == "threads";
+    std::vector<simphony::GpuDevice> used_devices = (use_gpu_pool || use_threads)
                                                         ? visible_devices
                                                         : std::vector<simphony::GpuDevice>{visible_devices.front()};
     simphony::Config cfg(config_name);
@@ -222,7 +223,8 @@ int main(int argc, char** argv)
     timing_metadata.primary_momentum_gev_c = primary.enabled ? primary.momentum_gev_c : 0.0;
     timing_metadata.primary_multiplicity = primary.enabled ? primary.multiplicity : cfg.torch.numphoton;
     timing_metadata.num_threads = num_threads;
-    timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : "direct";
+    timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : use_threads ? "threads" : "direct";
+    timing_metadata.gpu_threads = use_threads ? static_cast<int>(used_devices.size()) : 0;
     for (const auto& device : used_devices)
         timing_metadata.gpu_devices.push_back({device.ordinal, device.uuid, device.name, device.memory_bytes});
     timing_metadata.cpu_recorder_enabled = num_threads == 1 && !no_cpu_recorder;
@@ -307,9 +309,9 @@ int main(int argc, char** argv)
             return EXIT_FAILURE;
         }
     }
-    G4cout << "simg4ox: GPU dispatch: " << (use_gpu_pool ? "pool" : "direct")
+    G4cout << "simg4ox: GPU dispatch: " << timing_metadata.gpu_dispatch
            << ", GPUs: " << used_devices.size() << G4endl;
-    run_mgr->SetUserInitialization(new DetectorConstruction(gdml_file, cfg, shared_state->gpu_options ? &*shared_state->gpu_options : nullptr));
+    run_mgr->SetUserInitialization(new DetectorConstruction(gdml_file, cfg, use_threads, shared_state->gpu_options ? &*shared_state->gpu_options : nullptr));
     run_mgr->SetUserInitialization(new ActionInitialization(
         cfg, shared_state, multithreaded, primary, timing.enabled() ? &timing : nullptr, timing_metadata,
         !no_cpu_recorder));
@@ -327,8 +329,9 @@ int main(int argc, char** argv)
     int status = EXIT_SUCCESS;
     try
     {
-        G4UImanager::GetUIpointer()->ApplyCommand("/control/execute " + macro_name);
-        if (interactive)
+        if (G4UImanager::GetUIpointer()->ApplyCommand("/control/execute " + macro_name) != 0)
+            status = EXIT_FAILURE;
+        else if (interactive)
             uix->SessionStart();
     }
     catch (const std::exception& error)
@@ -337,6 +340,7 @@ int main(int argc, char** argv)
         status = EXIT_FAILURE;
     }
 
+    shared_state->thread_pool.reset(); // Release worker contexts while the geometry is alive.
     delete uix;
     delete vis;
     delete run_mgr;

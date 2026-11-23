@@ -65,6 +65,8 @@ class TimingCheckTest(unittest.TestCase):
                 manifest["gpu_dispatch"] = gpu_dispatch or rows[0]["gpu_dispatch"]
                 manifest["gpu_devices"] = [{"ordinal": i, "uuid": f"GPU-{i}"}
                     for i in sorted({row["gpu_device_id"] for row in rows})]
+            if rows[0]["dispatch_mode"] == "asynchronous":
+                manifest.update(dispatch_mode="asynchronous", num_gpus=2)
             path.with_suffix(".manifest.json").write_text(json.dumps(manifest))
             return subprocess.run(
                 [sys.executable, str(CHECKER), str(path), "--events", str(len(rows)),
@@ -142,6 +144,20 @@ class TimingCheckTest(unittest.TestCase):
         result = self.invoke([row])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("helper service", result.stderr)
+
+    def test_asynchronous_overlap_is_valid_only_on_distinct_devices(self):
+        rows = [event_row(0, 0, 0.1, 0.2, 0.8, 0.9, 1.0),
+                event_row(1, 0.2, 0.3, 0.4, 0.8, 0.9, 1.0)]
+        for i, row in enumerate(rows):
+            submit = row["gpu_submit_time_offset_s"]
+            row.update(dispatch_mode="asynchronous", gpu_dispatch="threads", gpu_device_id=i, gpu_uuid=f"GPU-{i}",
+                       worker_id=0, cpu_end_time_offset_s=submit, gpu_wait_end_time_offset_s=submit,
+                       gpu_wait_runtime_s=0, gpu_service_start_offset_s=row["gpu_start_time_offset_s"],
+                       gpu_service_end_offset_s=0.8, gpu_cleanup_end_offset_s=0.9)
+        result = self.invoke(rows)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows[1].update(gpu_device_id=0, gpu_uuid="GPU-0")
+        self.assertIn("GPU dispatch gate overlaps", self.invoke(rows).stderr)
 
     def test_incorrect_primary_photon_count_is_rejected(self):
         row = event_row(0, 0, 0.3, 0.4, 0.6, 0.7, 0.8)

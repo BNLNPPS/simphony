@@ -94,14 +94,15 @@ simg4ox -g tests/geom/opticks_raindrop.gdml -c dev \
     -m tests/run_mt.mac -s 42 --threads 4
 ```
 
-In MT mode, actions and sensitive detectors are worker-local. With one visible
+In MT mode, actions and sensitive detectors are worker-local. By default, with one visible
 GPU, completed events share one process-wide Opticks context and GPU launches
 are serialized in event-ID order. With multiple visible GPUs, the default
 dispatch starts one helper per device and sends ready events to available helpers.
-Geant4 CPU tracking remains multithreaded in both modes. Run-wide CPU and GPU
+With `--gpu-dispatch threads`, each GPU runs a service thread and Geant4
+workers can start their next event after queueing the current payload. Run-wide CPU and GPU
 hits are merged in event-ID order. Full CPU-side Opticks photon-history
 recording is available only with the serial run manager.
-Charged MT gensteps remain event-local until their worker acquires a GPU.
+Charged MT gensteps remain event-local until submission to the selected backend.
 Both source modes support `--threads N`.
 
 ## Defining primary particles
@@ -425,9 +426,10 @@ backend assigned to each event; zero-work events use `-1` and an empty UUID.
 `gpu_service_start_offset_s`, `gpu_service_end_offset_s`, and
 `gpu_cleanup_end_offset_s` delimit backend staging/transport/synchronization and
 subsequent hit-copy/reset work. Offsets share the parent run's monotonic origin.
-`gpu_dispatch` is `direct` or `pool`; the manifest lists `gpu_devices`, `num_gpus`,
-and the timing boundary definitions. The existing `dispatch_mode` still describes
-the synchronous/blocking Geant4 worker behavior.
+`gpu_dispatch` identifies the backend as `direct`, `pool`, or `threads`. The
+manifest lists `gpu_devices`, `num_gpus`, and the timing boundary definitions.
+Native GPU threads record `dispatch_mode=asynchronous`. The `run_id` field
+identifies successive Geant4 runs that reuse event IDs.
 
 Final `s_hits.npy` and `g_hits.npy` preserve event-ID ordering even when GPUs
 complete events out of order. Per-event hit counts in the timing CSV delimit each
