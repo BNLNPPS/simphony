@@ -1,5 +1,7 @@
+#include "SGpuWorkerLocal.hh"
 #include "SLOG.hh"
 #include <cstdlib>
+#include <memory>
 #include <sstream>
 #include <vector>
 
@@ -15,9 +17,12 @@
 
 #include "QUDA_CHECK.h"
 
-const plog::Severity QRng::LEVEL = SLOG::EnvLevel("QRng", "DEBUG"); 
-const QRng* QRng::INSTANCE = nullptr ; 
-const QRng* QRng::Get(){ return INSTANCE ;  }
+const plog::Severity QRng::LEVEL = SLOG::EnvLevel("QRng", "DEBUG");
+const QRng*          QRng::INSTANCE = nullptr;
+const QRng* QRng::Get()
+{
+    return SGpuWorkerLocal::get<QRng>(INSTANCE);
+}
 
 namespace
 {
@@ -64,22 +69,23 @@ QRng::QRng(unsigned skipahead_event_offset_) :
     d_qr(nullptr),
     rngmax(SEventConfig::MaxCurand())
 {
-    init(); 
+    std::unique_ptr<qrng<RNG>> owner(qr);
+    init();
+    owner.release();
 }
 
 void QRng::init()
 {
-    INSTANCE = this ; 
-    assert(parse_rc == 0 ); 
+    assert(parse_rc == 0);
 
-    initMeta(); 
+    initMeta();
 
-    bool VERBOSE = ssys::getenvbool(init_VERBOSE); 
+    bool VERBOSE = ssys::getenvbool(init_VERBOSE);
     LOG_IF(info, VERBOSE)
-         << "[" << init_VERBOSE << "] " << ( VERBOSE ? "YES" : "NO " )
-         << "\n"
-         << desc()
-         ;  
+        << "[" << init_VERBOSE << "] " << (VERBOSE ? "YES" : "NO ")
+        << "\n"
+        << desc();
+    SGpuWorkerLocal::get<QRng>(INSTANCE) = this;
 }
 
 
@@ -110,8 +116,9 @@ void QRng::initMeta()
 
 QRng::~QRng()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QRng>(INSTANCE) = nullptr;
+    delete qr;
 }
 
 

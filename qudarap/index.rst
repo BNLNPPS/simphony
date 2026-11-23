@@ -1,7 +1,7 @@
 QUDARap
 ==========
 
-Opticks GPU Context Prototyping
+GPU simulation context
 ----------------------------------
 
 qsim.h QSim.hh
@@ -43,13 +43,9 @@ qcurand.h
 QU.hh
     utilitles : eg device<->host copies
 
-TODO
-------
-
-QEvent/qevent  
-   hold refs to gensteps, seeds, photons, ...
-
-   * coordinate with OpticksEvent or lower level NP based SEvent
+QEvt.hh
+    Manages GPU event buffers for gensteps, seeds, and photons and connects
+    them to the host event (``SEvt``).
 
 
 

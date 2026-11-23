@@ -677,9 +677,8 @@ inline NP* sframe::transform_photon(const NP* ph, bool normalize, bool inverse) 
 {
     if (ph == nullptr)
         return nullptr;
-    Tran<double>* tr = getTransform();
-    assert(tr);
-    NP* pht = Tran<double>::PhotonTransform(ph, normalize, tr, inverse);
+    const Tran<double> tr(m2w, w2m);
+    NP*                pht = Tran<double>::PhotonTransform(ph, normalize, &tr, inverse);
     assert(pht->ebyte == 8);
     return pht;
 }

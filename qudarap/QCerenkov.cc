@@ -1,4 +1,6 @@
+#include "SGpuWorkerLocal.hh"
 #include <cassert>
+#include <memory>
 #include <sstream>
 
 #include "QBase.hh"
@@ -13,7 +15,7 @@
 const QCerenkov* QCerenkov::INSTANCE = nullptr;
 const QCerenkov* QCerenkov::Get()
 {
-    return INSTANCE;
+    return SGpuWorkerLocal::get<QCerenkov>(INSTANCE);
 }
 
 qcerenkov* QCerenkov::MakeInstance() // static
@@ -36,15 +38,19 @@ qcerenkov* QCerenkov::MakeInstance() // static
 
 QCerenkov::~QCerenkov()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QCerenkov>(INSTANCE) = nullptr;
+    delete cerenkov;
 }
 
 QCerenkov::QCerenkov() :
-    cerenkov(MakeInstance()),
-    d_cerenkov(QU::UploadArray<qcerenkov>(cerenkov, 1, "QCerenkov::QCerenkov/d_cerenkov.0"))
+    cerenkov(nullptr),
+    d_cerenkov(nullptr)
 {
-    INSTANCE = this;
+    std::unique_ptr<qcerenkov> owner(MakeInstance());
+    d_cerenkov = QU::UploadArray<qcerenkov>(owner.get(), 1, "QCerenkov::QCerenkov/d_cerenkov.0");
+    cerenkov = owner.release();
+    SGpuWorkerLocal::get<QCerenkov>(INSTANCE) = this;
 }
 
 std::string QCerenkov::desc() const

@@ -103,7 +103,7 @@
       <property name="SCINTILLATIONYIELD1" value="0.13"/>
       <property name="SCINTILLATIONYIELD2" value="0.87"/>
       
-      <!-- Legacy properties for Opticks compatibility -->
+      <!-- Legacy scintillation and reemission properties -->
       <property name="FASTCOMPONENT" ref="SCINT_SPECTRUM"/>
       <property name="SLOWCOMPONENT" ref="SCINT_SPECTRUM"/>
       <property name="FASTTIMECONSTANT" ref="FAST_TIME_CONST"/>

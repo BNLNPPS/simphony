@@ -68,12 +68,10 @@ agreement and whole-job throughput before choosing a production setting.
 ### Interpreting `simg4ox` MT timings
 
 `simg4ox --threads N` parallelizes Geant4 CPU tracking of its configured torch
-photons or charged primaries selected with `--particle`. The direct backend
-serializes launches in event-ID order within its process-wide GPU context.
-With multiple visible GPUs, automatic dispatch uses separate helpers and can
-process different events concurrently. An end-to-end wall-clock measurement
-includes CPU generation, queueing, optical transport, and output work; it is
-not a pure GPU speed-up measurement. The diagram below shows the direct backend.
+photons or charged primaries selected with `--particle`. End-to-end wall time
+includes CPU generation, queueing, optical transport, and output. The diagram
+shows the `direct` backend, which serializes GPU launches in event-ID order.
+See [GPU dispatch](inputs-outputs.md#gpu-dispatch) for the other backends.
 
 ![Serial and multithreaded simg4ox event-processing timelines](assets/simg4ox-event-processing.svg)
 
@@ -81,7 +79,7 @@ Use `--no-cpu-recorder` with the optical torch source to compare serial and MT
 execution with the same CPU recording behavior. Both paths then omit the full
 CPU SEvt history/stepping recorder while retaining normal Geant4 tracking,
 velocity handling, and sensitive-detector hit collection. MT always uses this
-recording mode. The flag is rejected with `--particle`. Charged MT workers collect
+recording mode. The flag is rejected with `--particle`. In direct mode, charged MT workers collect
 Cerenkov/scintillation gensteps in event-local buffers and transfer them to EGPU
 only after acquiring the GPU gate. Each worker waits for its event's GPU result;
 other workers can continue charged tracking. Genstep staging under that gate is
@@ -142,20 +140,25 @@ incomplete events, duplicate event IDs, and different run origins.
 The appended `worker_id` column is the Geant4 worker index in MT and `-1` in
 serial execution; `num_threads` records the configured worker count. The
 manifest also records `num_threads`, `cpu_recorder_enabled`, `torch_seed`, and
-`run_origin_steady_ns`. Serial dispatch remains `blocking`; MT dispatch is
-`synchronous` because workers remain occupied through the GPU queue and
-GPU-dependent post work. In the direct backend, GPU launches and lock-held cleanup
-remain serialized in event-ID order. With the CPU recorder disabled, host input-photon setup is
-performed after gate acquisition and included in the measured GPU service.
+`run_origin_steady_ns`. With the direct backend and the CPU recorder disabled,
+measured GPU service includes host input-photon setup after gate acquisition.
 
-Thread CPU intervals describe the calling event worker. Process CPU intervals
+For events queued with `--gpu-dispatch threads`, the interval from
+`gpu_submit_time_offset_s` to `cpu_end_time_offset_s` ends at handoff to the
+queue. GPU service runs from `gpu_service_start_offset_s` to
+`gpu_service_end_offset_s`, followed by hit collection and reset through
+`gpu_cleanup_end_offset_s`. Events with no GPU work leave those three fields
+blank in a `threads` run.
+
+Thread CPU intervals cover the Geant4 worker before submission and the GPU
+thread after transport for queued events. Other events use the calling worker. Process CPU intervals
 include concurrent work by other threads and must not be summed as independent
 per-event CPU demand in MT runs.
 
 The exact event CSV header is:
 
 ```text
-scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads
+scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch
 ```
 
 All `*_time`, `*_offset_s`, `*_runtime_s`, `*_delay_s`, and CPU values are
@@ -223,11 +226,13 @@ The CSV records `scenario`, `dispatch_mode`, event and CPU phase boundaries, GPU
 submit/start/end and wait boundaries, run-local offsets, and measured durations.
 Producer-specific particle, genstep, photon, and hit columns are retained.
 
-For an MT timeline, group CPU generation and post-processing intervals by
-`worker_id` and plot GPU service intervals on a separate lane. Queue and GPU
-wait intervals describe workers waiting for results; they are not CPU busy
-time. Keep each run's monotonic origin separate when comparing independent
-processes.
+For an MT timeline, plot Geant4 generation by `worker_id` and GPU service and
+cleanup by `gpu_uuid`. With `direct` or `pool`, the Geant4 worker also runs the
+CPU post-processing. For queued `threads` events, post-processing runs on the
+GPU service thread. End the Geant4 worker's interval at `cpu_end_time_offset_s`.
+Here `gpu_wait_runtime_s` measures the time from submission to queue handoff,
+while `gpu_queue_delay_s` extends from submission to the start of GPU service.
+Show waits separately from CPU execution and use each run's own monotonic origin.
 
 Initial events include CUDA, OptiX, and worker warm-up effects. Preserve the raw
 data and report any exclusions explicitly when comparing steady-state timings.
@@ -305,7 +310,7 @@ are defined in the [output protocol](inputs-outputs.md#event-directory).
 python optiphy/ana/photon_history_summary.py <event_folder>
 
 # Auto-resolves A000 subfolder:
-python optiphy/ana/photon_history_summary.py /tmp/$USER/opticks/GEOM/GEOM/GPUPhotonSourceMinimal/ALL0
+python optiphy/ana/photon_history_summary.py ./ALL0
 
 # Show step-by-step trace for specific photons, when record.npy is present:
 python optiphy/ana/photon_history_summary.py <path> --trace 0,227,235
@@ -330,16 +335,9 @@ commands include per-step positions, wavelengths, boundaries, and flags.
 
 ## Multiple GPUs in one Geant4 MT job
 
-`simg4ox` discovers the devices visible to CUDA. With `--threads` greater than one,
-its default `--gpu-dispatch auto` starts one GPU helper process per visible device
-when more than one device is visible. For example, this job uses eight Geant4
-workers and automatically dispatches to the GPUs visible on the host.
-
-```sh
-simg4ox --threads 8 --gdml geom.gdml --macro run.mac
-```
-
-Each helper runs the same `simg4ox` executable in an internal GPU worker mode.
+See [GPU dispatch](inputs-outputs.md#gpu-dispatch) to choose a backend and
+select devices. With `pool`, each helper runs the same `simg4ox` executable in
+an internal GPU worker mode.
 The parent owns the Geant4 event simulation. Its workers produce event-local
 gensteps or optical-photon inputs, wait for an available helper, and receive
 their own event's hits. Different helpers can run
@@ -348,14 +346,9 @@ Helpers load a temporary snapshot of the translated CSG geometry and simulation
 arrays. This does not re-export the Geant4 world to GDML, so nested assemblies
 remain supported.
 
-Use `simg4ox --list-gpus` to inspect the visible device ordinals and UUIDs.
-`CUDA_VISIBLE_DEVICES` limits the pool to devices assigned to the job; discovery
-does not reserve GPUs or determine whether another process is using them.
-With one visible GPU, auto mode keeps the existing direct backend. Serial
-`--threads 1` jobs also keep the direct backend. `--gpu-dispatch direct` selects
-the first visible GPU even when several are visible. `--gpu-dispatch pool`
-requires MT and forces helpers, including with one visible GPU, for an overhead
-control. `--gpu-timeout` sets the positive helper startup/request/finalization deadline in
+To measure helper overhead, compare `--gpu-dispatch pool` and
+`--gpu-dispatch direct` with one visible GPU and the same Geant4 worker count.
+`--gpu-timeout` sets the positive helper startup/request/finalization deadline in
 seconds (default 3600). A failed or stalled helper fails the job rather than
 silently dropping an event.
 After all helpers exit successfully, the master stages the merged hits, event
@@ -383,8 +376,8 @@ The event timing CSV includes device UUID/ordinal and separate GPU-backend
 service and cleanup intervals. In helper mode the parent GPU-call interval
 includes request/reply transfer and helper cleanup. In direct mode the existing
 GPU-call boundary precedes hit copying and reset. Compare the explicit backend
-service/cleanup fields across modes. CPU counters always belong to the parent
-Geant4 worker/process; helper CPU consumption is not included in those counters.
+service/cleanup fields across modes. For `pool`, the CPU counters cover the
+parent process and its Geant4 workers only.
 All helper monotonic timestamps use the same Linux host clock as the parent.
 Host service includes transfers and synchronization, so overlapping service
 intervals are evidence of concurrent backend activity, not a measurement of SM

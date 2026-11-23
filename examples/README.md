@@ -37,10 +37,12 @@ the runtime; different inputs are rejected.
 
 After preparing gensteps in `SEvt`, call `simphony::simulate(event_id, false)`,
 retrieve results, and call `simphony::reset(event_id)` before the next launch.
-Async applications must serialize the entire genstep / launch / result / reset
-sequence because `SEvt` is process-wide. The `MC_Truth`, `async_gpu_launch`,
-and `async_gpu_std` directories show standalone builds against the installed
-package. Low-level event access still uses the installed SysRap headers.
+Applications sharing the default GPU transport must serialize that sequence.
+Applications using dedicated GPU threads can initialize the geometry with
+`GpuRequirement::Disabled`, call `initialize_gpu_worker(ordinal)` on each GPU
+thread, and call `shutdown_gpu_worker()` on that thread when done. The
+`MC_Truth`, `async_gpu_launch`, and `async_gpu_std` directories show standalone
+builds against the installed package.
 
 The DD4hep plugins use the same runtime. Build them in-tree when DD4hep is
 available or configure `dd4hepplugins/` against the installed package. The
@@ -78,6 +80,10 @@ torch configuration. In torch mode, `simg4ox` tracks the same starting photons
 on the CPU and GPU for comparison. In charged mode, Geant4 tracks the primary
 particles and the GPU generates and transports the optical photons.
 `GPUPhotonFileSource` reads user-defined photons from a text file.
+
+With `simg4ox --gpu-dispatch threads --threads N` and N greater than one, each Geant4 worker submits
+its complete optical payload at the event boundary. An available GPU thread
+handles transport and retrieves the hits.
 
 ### Example 1: simphox (External build smoke test)
 
@@ -171,7 +177,7 @@ selects GPU hits from the corresponding optical-boundary result.
 | `-s, --seed` | Fixed random seed | Geant4 default |
 | `-t, --threads` | Geant4 CPU threads (`1` selects the serial run manager) | `1` |
 | `--particle` | Geant4 primary particle name, e.g. `e-`, for charged-particle offload | torch source |
-| `--gpu-dispatch` | How events reach a GPU (`auto`, `direct`, or `pool`) | `auto` |
+| `--gpu-dispatch` | How events reach a GPU (`auto`, `direct`, `pool`, or `threads`) | `auto` |
 
 The same executable supports serial and multi-threaded Geant4 runs:
 
@@ -179,8 +185,8 @@ The same executable supports serial and multi-threaded Geant4 runs:
 # Serial Geant4 (default)
 simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_5evt.mac -s 42
 
-# Geant4 MT with four CPU workers
-simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_mt.mac -s 42 --threads 4
+# Geant4 MT with four CPU workers and one thread per visible GPU
+simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_mt.mac -s 42 --threads 4 --gpu-dispatch threads
 ```
 
 The thread count is a command-line option because the executable must select
@@ -191,16 +197,16 @@ commands.
 In multithreaded runs, each Geant4 worker has its own actions and sensitive
 detectors. Workers share a single GPU in turn or, when several GPUs are
 visible, send events to separate GPU helpers by default. The application merges
-the results in event-ID order. Full CPU photon histories are available in
-serial torch runs. [Event processing and GPU dispatch](../docs/architecture.md#how-cpu-threads-and-gpus-share-events)
+the results in event-ID order. Use `CUDA_VISIBLE_DEVICES=0,1` to select two cards.
+Full CPU photon histories are available in serial torch runs. [Event processing and GPU dispatch](../docs/architecture.md#how-cpu-threads-and-gpus-share-events)
 
 **Output:**
 
 - `s_hits.npy` — Simphony GPU hits
 - `g_hits.npy` — Geant4 hits
 
-Both arrays use the `sphoton` layout and are written under the configured
-`event.output_dir`.
+Both arrays are written under `event.output_dir`. The GPU hit layout depends
+on the event mode and dispatch backend. See the [output protocol](../docs/inputs-outputs.md#output-protocol).
 
 **Source files:** `src/simg4ox.cpp`, `src/g4app.h`
 

@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 /**
 QPMT.cc
 ==========
@@ -40,14 +41,17 @@ const plog::Severity QPMT<T>::LEVEL = SLOG::EnvLevel("QPMT", "DEBUG");
 template<typename T>
 const QPMT<T>* QPMT<T>::INSTANCE = nullptr ;
 
-template<typename T>
-const QPMT<T>* QPMT<T>::Get(){ return INSTANCE ;  }
+template <typename T>
+const QPMT<T>* QPMT<T>::Get()
+{
+    return SGpuWorkerLocal::get<QPMT<T>>(INSTANCE);
+}
 
 template <typename T>
 QPMT<T>::~QPMT()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QPMT<T>>(INSTANCE) = nullptr;
 #if !defined(MOCK_CURAND) && !defined(MOCK_CUDA)
     if (d_pmt)
         cudaFree(d_pmt);
@@ -80,8 +84,9 @@ inline std::string QPMT<T>::Desc() // static
 {
     std::stringstream ss ;
     ss << "QPMT<" << ( sizeof(T) == 4 ? "float" : "double" ) << "> " ;
-    ss << " INSTANCE:" << ( INSTANCE ? "YES" : "NO " ) << " " ;
-    if(INSTANCE) ss << INSTANCE->desc() ;
+    ss << " INSTANCE:" << (Get() ? "YES" : "NO ") << " ";
+    if (Get())
+        ss << Get()->desc();
     std::string str = ss.str();
     return str ;
 }
@@ -129,8 +134,8 @@ inline void QPMT<T>::init()
     d_pmt = QU::UploadArray<qpmt<T>>( (const qpmt<T>*)pmt, 1u, "QPMT::init/d_pmt" ) ;
     // getting above line to link required template instanciation at tail of qpmt.h
 #endif
+    SGpuWorkerLocal::get<QPMT<T>>(INSTANCE) = this;
     LOG(LEVEL) << "]" ;
-    INSTANCE = this;
 }
 
 

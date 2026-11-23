@@ -48,20 +48,64 @@ https://github.com/NVIDIA/thrust/discussions/1616
 
 **/
 
+#include "CUDA_CHECK.h"
 #include "SPM.hh"
-#include <thrust/device_ptr.h>
-#include <thrust/sort.h>
-#include <thrust/reduce.h>
-#include <thrust/merge.h>
-#include <thrust/count.h>
-#include <thrust/copy.h>
-#include <thrust/execution_policy.h>
-#include <fstream>
-#include <vector>
 #include <cassert>
-
+#include <fstream>
+#include <thrust/copy.h>
+#include <thrust/count.h>
+#include <thrust/device_ptr.h>
+#include <thrust/execution_policy.h>
+#include <thrust/merge.h>
+#include <thrust/reduce.h>
+#include <thrust/sort.h>
+#include <vector>
 
 using namespace thrust::placeholders;
+
+namespace
+{
+// Keep scratch allocations alive until their last use on this stream, including
+// when a Thrust operation throws. Only a successful merge transfers ownership.
+template <typename T>
+struct MergeBuffer
+{
+    explicit MergeBuffer(cudaStream_t stream) :
+        stream(stream)
+    {
+    }
+    MergeBuffer(const MergeBuffer&) = delete;
+    MergeBuffer& operator=(const MergeBuffer&) = delete;
+
+    ~MergeBuffer()
+    {
+        if (ptr)
+            CUDA_CHECK_NOEXCEPT(cudaFreeAsync(ptr, stream));
+    }
+
+    void allocate(size_t count)
+    {
+        CUDA_CHECK(cudaMallocAsync(&ptr, count * sizeof(T), stream));
+    }
+
+    void reset()
+    {
+        if (ptr)
+            CUDA_CHECK(cudaFreeAsync(ptr, stream));
+        ptr = nullptr;
+    }
+
+    T* release()
+    {
+        T* result = ptr;
+        ptr = nullptr;
+        return result;
+    }
+
+    cudaStream_t stream;
+    T*           ptr = nullptr;
+};
+} // namespace
 
 template<typename T>
 SPM_future<T> SPM::merge_partial_select_async(
@@ -147,139 +191,71 @@ template<typename T> void SPM::merge_partial_select(
 
     printf("[SPM::merge_partial_select num_in %zu select_flagmask %#x time_window %7.3f \n", num_in, select_flagmask, time_window);
 
-    if (num_in == 0) { *d_out = nullptr; if (num_out) *num_out = 0; return; }
+    *d_out = nullptr;
+    if (num_out)
+        *num_out = 0;
+    if (!num_in)
+        return;
 
     auto policy = thrust::cuda::par_nosync.on(stream);
     auto in = thrust::device_ptr<const T>(d_in);
 
-
-    // 0. apply selection using count_if, allocate, copy_if
-
-    T* d_selected = nullptr;
-    size_t num_selected = 0 ;
-
-    bool apply_selection = select_flagmask != ALREADY_HITMASK_SELECTED ;
-    if( apply_selection )
+    // Final merging borrows the already-selected input and sorts it in place.
+    const bool     apply_selection = select_flagmask != ALREADY_HITMASK_SELECTED;
+    MergeBuffer<T> selection(stream);
+    T*             selected = const_cast<T*>(d_in);
+    size_t         num_selected = num_in;
+    if (apply_selection)
     {
-        select_pred selector{select_flagmask} ;
+        select_pred selector{select_flagmask};
         num_selected = thrust::count_if(policy, in, in + num_in, selector);
-
-        if (num_selected == 0)
-        {
-            *d_out = nullptr;
-            if (num_out) *num_out = 0;
+        if (!num_selected)
             return;
-        }
-
-        cudaMallocAsync(&d_selected, num_selected * sizeof(T), stream);
-        thrust::copy_if(policy, in, in + num_in, thrust::device_ptr<T>(d_selected), selector);
-    }
-    else
-    {
-         d_selected = (T*)d_in ;
-         num_selected = num_in ;
+        selection.allocate(num_selected);
+        selected = selection.ptr;
+        thrust::copy_if(policy, in, in + num_in, thrust::device_ptr<T>(selected), selector);
     }
 
-
-    // 1. special case time_window:0.f to just return selected without merging
     if (time_window == NOMERGE_TIME_WINDOW)
     {
-        *d_out = d_selected;
-        if (num_out) *num_out = num_selected ;
+        *d_out = apply_selection ? selection.release() : selected;
+        if (num_out)
+            *num_out = num_selected;
         return;
     }
 
+    MergeBuffer<uint64_t> keys(stream);
+    keys.allocate(num_selected);
+    auto keys_begin = thrust::device_ptr<uint64_t>(keys.ptr);
+    auto values_begin = thrust::device_ptr<T>(selected);
+    auto keys_it = thrust::make_transform_iterator(values_begin, key_functor{time_window});
+    thrust::copy(policy, keys_it, keys_it + num_selected, keys_begin);
+    thrust::sort_by_key(policy, keys_begin, keys_begin + num_selected, values_begin);
 
-    // 2. allocate `(uint64_t*)d_keys`
+    MergeBuffer<uint64_t> out_keys(stream);
+    MergeBuffer<T>        out_values(stream);
+    out_keys.allocate(num_selected);
+    out_values.allocate(num_selected);
+    auto out_keys_begin = thrust::device_ptr<uint64_t>(out_keys.ptr);
+    auto ends = thrust::reduce_by_key(policy, keys_begin, keys_begin + num_selected, values_begin,
+                                      out_keys_begin, thrust::device_ptr<T>(out_values.ptr),
+                                      thrust::equal_to<uint64_t>{}, reduce_op{});
+    keys.reset();
+    selection.reset();
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+    const size_t merged = ends.first - out_keys_begin;
+    out_keys.reset();
 
-    uint64_t* d_keys = nullptr;
-    cudaMallocAsync(&d_keys, num_selected * sizeof(uint64_t),    stream);
-
-
-
-    // 3. populate d_keys using key_functor and d_vals using copy_n
-    auto selected = thrust::device_ptr<const T>(d_selected);
-    auto keys_it = thrust::make_transform_iterator(selected, key_functor{time_window});
-    thrust::copy(  policy, keys_it , keys_it + num_selected, thrust::device_ptr<uint64_t>(d_keys));
-
-
-
-    // 4. sort_by_key arranging d_selected hits with same (id, timebucket) to be contiguous
-
-    thrust::sort_by_key(policy,
-                        thrust::device_ptr<uint64_t>(d_keys),
-                        thrust::device_ptr<uint64_t>(d_keys + num_selected),
-                        thrust::device_ptr<T>(d_selected));
-
-    cudaFreeAsync(d_keys, stream);
-
-
-
-    // 5. allocate d_out_key d_out_val with space for num_selected
-
-    uint64_t*    d_out_key = nullptr;
-    T*           d_out_val = nullptr;
-    cudaMallocAsync(&d_out_key, num_selected * sizeof(uint64_t),   stream);
-    cudaMallocAsync(&d_out_val, num_selected * sizeof(T),          stream);
-
-    // 6. reduce_by_key merging contiguous equal (id,timebucket) hits
-
-    auto d_out_key_begin = thrust::device_ptr<uint64_t>(d_out_key);
-
-    auto ends = thrust::reduce_by_key(policy,
-                thrust::device_ptr<uint64_t>(d_keys),
-                thrust::device_ptr<uint64_t>(d_keys + num_selected),
-                thrust::device_ptr<T>(d_selected),
-                d_out_key_begin,                      // output keys
-                thrust::device_ptr<T>(d_out_val),
-                thrust::equal_to<uint64_t>{},
-                reduce_op{});
-
-
-    if(apply_selection )
+    MergeBuffer<T> final_hits(stream);
+    if (merged)
     {
-        cudaFreeAsync(d_selected, stream);
-        // omitting this caused leak steps of 0.9GB in the whopper 8.25 billion test
+        final_hits.allocate(merged);
+        CUDA_CHECK(cudaMemcpyAsync(final_hits.ptr, out_values.ptr, merged * sizeof(T), cudaMemcpyDeviceToDevice, stream));
     }
-    else
-    {
-        assert( d_selected == d_in && num_selected == num_in );
-        // for apply_selection:false d_selected is same as d_in which belongs to caller
-    }
-
-
-    // Synchronize the stream here to ensure reduce_by_key results are ready for host access
-    cudaError_t sync_err = cudaStreamSynchronize(stream);
-    if (sync_err != cudaSuccess) {
-        fprintf(stderr, "cudaStreamSynchronize failed: %s\n", cudaGetErrorString(sync_err));
-        return ;
-    }
-
-    // 7. get number of merged hits
-    size_t merged = ends.first.get() - d_out_key ;
-    // (Proceed to step 8 as-is; the sync ensures d_out_val is also ready for the subsequent cudaMemcpyAsync)
-
-    cudaFreeAsync(d_out_key, stream);
-
-    // 8. allocate d_final to fit merged hits, d2d copy d_final from d_out_val
-    T* d_final = nullptr;
-    if (merged > 0) {
-        cudaMallocAsync(&d_final, merged * sizeof(T), stream);
-        cudaMemcpyAsync(d_final, d_out_val, merged * sizeof(T),
-                        cudaMemcpyDeviceToDevice, stream);
-    }
-
-    // 9. free temporary buffers
-
-    cudaFreeAsync(d_out_val, stream);
-
-
-    // 10. set d_out and num_out
-
-    *d_out = d_final;
-    if(num_out) *num_out = merged;
-
-    //printf("]SPM::merge_partial_select merged %d  \n", merged );
+    out_values.reset();
+    *d_out = final_hits.release();
+    if (num_out)
+        *num_out = merged;
 
     float select_frac = float(num_selected)/float(num_in);
     float merge_frac = float(merged)/float(num_selected) ;

@@ -31,6 +31,8 @@ struct QUDARAP_API QDebug
 
     QDebug();
     ~QDebug();
+    QDebug(const QDebug&) = delete;
+    QDebug& operator=(const QDebug&) = delete;
 
     qdebug*      dbg ; 
     qdebug*      d_dbg ;

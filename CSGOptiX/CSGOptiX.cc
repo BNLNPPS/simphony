@@ -18,6 +18,7 @@ OptiX implementation of CSGFoundry geometry upload and launch.
 
 // sysrap
 #include "EventTiming.hh"
+#include "SGpuWorkerLocal.hh"
 #include "smeta.h"
 #include "spath.h"
 #include "sproc.h"
@@ -279,11 +280,15 @@ HMM:that was optimized down to under 1s, by removal of some unused stree.h stuff
 
 **/
 
-void CSGOptiX::InitGeo(  CSGFoundry* fd )
+CSGDeviceGeometry CSGOptiX::InitGeo(CSGFoundry* fd)
 {
-    LOG(LEVEL) << "[" ; ;
+    if (SGpuWorkerLocal::active)
+    {
+        fd->inst_find_unique();
+        return fd->uploadGeometry();
+    }
     fd->upload();
-    LOG(LEVEL) << "]" ; ;
+    return fd->deviceGeometry();
 }
 
 
@@ -311,9 +316,7 @@ CSGOptiX* CSGOptiX::Create(CSGFoundry* fd )
     InitEvt(fd);
     InitSim(ssim);    // QSim instanciation after uploading SSim arrays
     InitMeta();       // recording GPU, switches etc.. into run metadata
-    InitGeo(fd);      // uploads geometry
-
-    CSGOptiX* cx = new CSGOptiX(fd) ;
+    CSGOptiX* cx = new CSGOptiX(fd, InitGeo(fd));
 
     if(!SEventConfig::IsRGModeRender())
     {
@@ -368,6 +371,11 @@ Instanciated at near to main level in both running modes:
 **/
 
 CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
+    CSGOptiX(foundry_, foundry_->deviceGeometry())
+{
+}
+
+CSGOptiX::CSGOptiX(const CSGFoundry* foundry_, const CSGDeviceGeometry& geometry) :
     sglm(SGLM::Get()),
     flight(SGeoConfig::FlightConfig()),
     foundry(foundry_),
@@ -389,7 +397,7 @@ CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
 {
     try
     {
-        init();
+        init(geometry);
     }
     catch (...)
     {
@@ -398,7 +406,7 @@ CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
     }
 }
 
-void CSGOptiX::init()
+void CSGOptiX::init(const CSGDeviceGeometry& geometry)
 {
     sglm->addlog("CSGOptiX::init", "start");
 
@@ -421,7 +429,7 @@ void CSGOptiX::init()
     initCheckSim();
     initStack();
     initParams();
-    initGeometry();
+    initGeometry(geometry);
     initSimulate();
 
 
@@ -548,20 +556,20 @@ from the uploaded CSGFoundry with SBT::createGeom.
 
 **/
 
-void CSGOptiX::initGeometry()
+void CSGOptiX::initGeometry(const CSGDeviceGeometry& geometry)
 {
     LOG(LEVEL) << "[" ;
-    params->node = foundry->d_node ;
-    params->plan = foundry->d_plan ;
+    params->node = geometry.node;
+    params->plan = geometry.plan;
     params->tran = nullptr ;
-    params->itra = foundry->d_itra ;
+    params->itra = geometry.itra;
 
     bool is_uploaded =  params->node != nullptr ;
     LOG_IF(fatal, !is_uploaded) << "foundry must be uploaded prior to CSGOptiX::initGeometry " ;
     assert( is_uploaded );
 
     LOG(LEVEL) << "[ sbt.setFoundry " ;
-    sbt->setFoundry(foundry);
+    sbt->setFoundry(foundry, geometry.prim);
     params->handle = sbt->getTOPHandle() ;
     LOG(LEVEL) << "] sbt.setFoundry " ;
     LOG(LEVEL) << "]" ;
@@ -669,13 +677,22 @@ void CSGOptiX::destroy()
     pip = nullptr;
     if (device_params)
     {
-        if (Params::d_param == device_params)
-            Params::d_param = nullptr;
+        Params*& registered = Params::DeviceSlot();
+        if (registered == device_params)
+            registered = nullptr;
         CUDA_CHECK_NOEXCEPT(cudaFree(device_params));
         device_params = nullptr;
     }
     delete params;
     params = nullptr;
+    delete framebuf;
+    framebuf = nullptr;
+    delete meta;
+    meta = nullptr;
+    delete ctx;
+    ctx = nullptr;
+    std::free(const_cast<char*>(optixpath));
+    optixpath = nullptr;
 }
 
 
@@ -1367,7 +1384,7 @@ void CSGOptiX::saveMeta(const char* path) const
 
 void CSGOptiX::write_Ctx_log(const char* dir) const
 {
-    std::string ctxlog = Ctx::GetLOG() ;
+    std::string ctxlog = ctx->getLog();
     spath::Write(ctxlog.c_str() , dir, CTX_LOGNAME  );
 }
 

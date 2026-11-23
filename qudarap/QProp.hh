@@ -40,6 +40,7 @@ struct QUDARAP_API QProp
     static const plog::Severity LEVEL ;
     static const QProp<T>*      INSTANCE;
     static const QProp<T>* Get();
+    static void Set(const QProp<T>* property);
 
     const NP* a = nullptr;
     const T*  pp;

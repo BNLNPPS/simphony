@@ -1,18 +1,25 @@
 #include <csignal>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 #include <cuda_runtime.h>
 
 #include "NP.hh"
+#include "NPFold.h"
 #include "OPTICKS_LOG.hh"
 #include "QEvt.hh"
 #include "QSim.hh"
+#include "QU.hh"
+#include "QUDA_CHECK.h"
 #include "SEvent.hh"
 #include "SEventConfig.hh"
 #include "SEvt.hh"
 #include "SGenstep.h"
+#include "salloc.h"
+#include "sevent.h"
+#include "sphotonlite.h"
 #include "ssys.h"
 
 struct QEvt_Lifecycle_Test
@@ -25,6 +32,11 @@ static int CheckSlotCapacity()
     SEventConfig::SetMaxSlot(1000);
     SEventConfig::SetMaxGenstep(2);
     SEventConfig::SetNothing();
+    SEvt::SAVE_NOTHING = true;
+#ifndef PRODUCTION
+    SEventConfig::Initialize();
+    SEventConfig::SetGatherComp("genstep,seed");
+#endif
     SEvt* sev = SEvt::Create_EGPU();
     QSim* sim = QSim::Create();
     QEvt* event = sim->qev;
@@ -43,30 +55,128 @@ static int CheckSlotCapacity()
             throw std::runtime_error("Rejected simulation retained gensteps or uploaded data");
     }
 
-    const std::unique_ptr<NP> fitting(SEvent::MakeCountGenstep({1000, 500}, nullptr));
+    const std::unique_ptr<NP> fitting(SEvent::MakeCountGenstep({1000, 200, 150, 150}, nullptr));
     sev->addGenstep(fitting.get());
     sim->simulate(2, false);
-    if (event->upload_count != 2 || event->getNumPhoton() != 500)
-        throw std::runtime_error("Simulation failed to use two launches at the captured capacity");
+    if (event->upload_count != 3 || event->getNumPhoton() != 150)
+        throw std::runtime_error("Simulation failed to respect the captured slot and genstep capacities");
 
     const NP* accepted = event->getGenstep();
     try
     {
-        event->setGenstepUpload_NP(fitting.get());
+        event->setGenstepUpload_NP(oversized.get());
         throw std::runtime_error("Upload accepted 1500 photons into a 1000-slot event");
     }
     catch (const std::length_error&)
     {
-        if (event->getGenstep() != accepted || event->get_photon_slot_offset() != 1000)
+        if (event->getGenstep() != accepted || event->get_photon_slot_offset() != 1350)
             throw std::runtime_error("Rejected upload replaced the accepted gensteps or slice offset");
         const std::unique_ptr<NP> uploaded(event->gatherGenstepFromDevice());
-        if (uploaded->shape[0] != 1 || SGenstep::GetNumPhoton(uploaded.get(), 0) != 500)
+        if (uploaded->shape[0] != 1 || SGenstep::GetNumPhoton(uploaded.get(), 0) != 150)
             throw std::runtime_error("Rejected upload changed the device gensteps");
     }
     const sslice empty{1, 1, 1000, 0};
-    if (event->setGenstepUpload_NP(fitting.get(), &empty) == 0 || event->upload_count != 2)
+    if (event->setGenstepUpload_NP(fitting.get(), &empty) == 0 || event->upload_count != 3)
         throw std::runtime_error("An empty slice changed the accepted upload");
-    event->clear();
+#ifndef PRODUCTION
+    const std::unique_ptr<NP> expected(SEvent::MakeSeed(fitting.get()));
+    const NP*                 seed = sev->topfold->get("seed");
+    if (!seed || seed->data != expected->data)
+        throw std::runtime_error("Event seeds must index the complete genstep array across launches");
+    const std::unique_ptr<NP> local(event->gatherSeed());
+    if (!local || local->shape[0] != 150 || local->cvalues<int>()[0] != 0)
+        throw std::runtime_error("The retained device seed must still index the final launch");
+#endif
+    sim->reset(2);
+#ifndef PRODUCTION
+    const std::unique_ptr<NP> next(SEvent::MakeCountGenstep({1, 1}, nullptr));
+    sev->addGenstep(next.get());
+    sim->simulate(3, false);
+    const NP* next_seed = sev->topfold->get("seed");
+    if (!next_seed || next_seed->shape[0] != 2 || next_seed->cvalues<int>()[0] != 0 || next_seed->cvalues<int>()[1] != 1)
+        throw std::runtime_error("The next single-launch event must use its own genstep indices");
+    sim->reset(3);
+#endif
+    return 0;
+}
+
+template <typename T>
+static void CheckFinalMerge(float window)
+{
+    SEventConfig::SetMergeWindow(window);
+    const std::unique_ptr<NP> expected(T::zeros(4));
+    auto*                     hits = reinterpret_cast<T*>(expected->bytes());
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        hits[i].set_identity(i % 2);
+        hits[i].time = 0.1f * i;
+        hits[i].set_hitcount(i + 1);
+    }
+
+    // Produce the input on the same non-default stream as the merge.
+    const std::unique_ptr<NP> input(T::zeros(4));
+    const size_t              bytes = input->data.size();
+    cudaStream_t              stream;
+    void*                     device;
+    QUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+    QUDA_CHECK(cudaMalloc(&device, bytes));
+    QUDA_CHECK(cudaMemcpy(device, expected->bytes(), bytes, cudaMemcpyHostToDevice));
+    QUDA_CHECK(cudaHostRegister(input->bytes(), bytes, cudaHostRegisterDefault));
+    QUDA_CHECK(cudaMemcpyAsync(input->bytes(), device, bytes, cudaMemcpyDeviceToHost, stream));
+
+    const std::unique_ptr<NP> output(QEvt::FinalMerge<T>(input.get(), stream));
+    const std::unique_ptr<NP> empty(T::zeros(0));
+    const NP_future           empty_merge = QEvt::FinalMerge_async<T>(empty.get(), stream);
+    const std::unique_ptr<NP> empty_output(empty_merge.arr);
+    QUDA_CHECK(cudaEventSynchronize(empty_merge.ready));
+    QUDA_CHECK(cudaEventDestroy(empty_merge.ready));
+    if (!empty_output || empty_output->shape != empty->shape || !empty_output->data.empty())
+        throw std::runtime_error("An empty merge must return an empty array in the input hit layout");
+    QUDA_CHECK(cudaGetLastError());
+    QUDA_CHECK(cudaHostUnregister(input->bytes()));
+    QUDA_CHECK(cudaFree(device));
+    QUDA_CHECK(cudaStreamDestroy(stream));
+    if (window == 0.f)
+    {
+        if (output->shape != expected->shape || output->data != expected->data)
+            throw std::runtime_error("A zero merge window must preserve every hit byte in order");
+    }
+    else
+    {
+        const auto* merged = reinterpret_cast<const T*>(output->bytes());
+        if (output->num_items() != 2 || merged[0].hitcount() != 4 || merged[1].hitcount() != 6)
+            throw std::runtime_error("Expected hits sharing an identity and time bucket to be merged");
+    }
+}
+
+static int CheckCompactInput()
+{
+    SEventConfig::SetMaxSlot(10);
+    SEventConfig::SetMaxGenstep(1);
+    SEventConfig::SetModeLite(1);
+    SEventConfig::SetNothing();
+    SEvt::SAVE_NOTHING = true;
+    SEvt*  sev = SEvt::Create_EGPU();
+    QSim*  sim = QSim::Create();
+    size_t allocations = 0;
+    for (int count : {2, 5, 3})
+    {
+        const std::unique_ptr<NP> input(NP::Make<float>(count, 4, 4));
+        input->values<float>()[0] = count;
+        sev->setInputPhoton(input.get());
+        sim->simulate(count, false);
+        float uploaded = 0.f;
+        QUDA_CHECK(cudaMemcpy(&uploaded, sev->evt->input_photon, sizeof(uploaded), cudaMemcpyDeviceToHost));
+        if (uploaded != count || sim->qev->getNumPhoton() != static_cast<size_t>(count))
+            throw std::runtime_error("Compact transport did not upload the current input photons");
+        sim->reset(count);
+        if (sev->evt->input_photon)
+            throw std::runtime_error("Compact transport retained the input buffer after reset");
+        const size_t current = QU::GetAlloc()->alloc.size();
+        if (allocations && current != allocations)
+            throw std::runtime_error("Transient compact input grew the persistent allocation history");
+        allocations = current;
+    }
     return 0;
 }
 
@@ -157,8 +267,17 @@ int main(int argc, char** argv)
 {
     OPTICKS_LOG(argc, argv);
 
+    if (argc > 2 && std::string_view(argv[1]) == "--final-merge")
+    {
+        const float window = std::stof(argv[2]);
+        CheckFinalMerge<sphoton>(window);
+        CheckFinalMerge<sphotonlite>(window);
+        return 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--slot-capacity")
         return CheckSlotCapacity();
+    if (argc > 1 && std::string_view(argv[1]) == "--compact-input")
+        return CheckCompactInput();
     if (argc > 1 && std::string_view(argv[1]) == "--simtrace-retry")
         return CheckSimtraceRetry();
 

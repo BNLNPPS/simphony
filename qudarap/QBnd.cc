@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 
 #include <csignal>
 #include <cuda_runtime.h>
@@ -34,7 +35,10 @@ const plog::Severity QBnd::LEVEL = SLOG::EnvLevel("QBnd", "DEBUG");
 #endif
 
 const QBnd* QBnd::INSTANCE = nullptr;
-const QBnd* QBnd::Get(){ return INSTANCE ; }
+const QBnd* QBnd::Get()
+{
+    return SGpuWorkerLocal::get<QBnd>(INSTANCE);
+}
 
 /**
 QBnd::MakeInstance
@@ -79,8 +83,8 @@ Narrows the NP array if wide and creates GPU texture
 
 QBnd::~QBnd()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QBnd>(INSTANCE) = nullptr;
 #if !defined(MOCK_TEXTURE) && !defined(MOCK_CUDA)
     if (d_qb)
         cudaFree(d_qb);
@@ -113,7 +117,7 @@ void QBnd::init()
     else
         d_qb = QU::UploadArray<qbnd>(qb, 1, "QBnd::QBnd/d_qb");
 #endif
-    INSTANCE = this;
+    SGpuWorkerLocal::get<QBnd>(INSTANCE) = this;
 }
 
 

@@ -11,8 +11,9 @@ import tempfile
 def check_options(binary):
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="")
     for args, diagnosis in (
-        (["--gpu-dispatch", "other"], "--gpu-dispatch must be auto, direct, or pool"),
+        (["--gpu-dispatch", "other"], "--gpu-dispatch must be auto, direct, pool, or threads"),
         (["--gpu-dispatch", "pool", "--threads", "1"], "--gpu-dispatch pool requires --threads > 1"),
+        (["--gpu-dispatch", "threads", "--threads", "1"], "--gpu-dispatch threads requires --threads > 1"),
         (["--gpu-timeout", "0"], "--gpu-timeout must be positive and finite"),
         (["--gpu-timeout", "nan"], "--gpu-timeout must be positive and finite"),
         (["--gpu-timeout", "1e20"], "--gpu-timeout exceeds the representable clock interval"),

@@ -101,6 +101,10 @@ processes a whole event, and returns its hits to the waiting worker. Different
 GPUs can finish events out of order. The application writes the run-wide hit
 arrays in event-ID order. [Device selection and timing](performance-and-debugging.md#multiple-gpus-in-one-geant4-mt-job)
 
+With `--gpu-dispatch threads`, a service thread on each selected GPU performs
+transport in the Geant4 process. See [GPU dispatch](inputs-outputs.md#gpu-dispatch)
+for device selection and output settings.
+
 In this example, three Geant4 workers have optical work for two GPUs.
 Read down each vertical line to follow one worker or helper. A bar on a
 helper's line marks the time it spends processing an event.

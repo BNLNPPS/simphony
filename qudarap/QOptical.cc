@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 
 #include <sstream>
 
@@ -22,12 +23,15 @@ const plog::Severity QOptical::LEVEL = SLOG::EnvLevel("QOptical", "DEBUG");
 #endif
 
 const QOptical* QOptical::INSTANCE = nullptr;
-const QOptical* QOptical::Get(){ return INSTANCE ; }
+const QOptical* QOptical::Get()
+{
+    return SGpuWorkerLocal::get<QOptical>(INSTANCE);
+}
 
 QOptical::~QOptical()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QOptical>(INSTANCE) = nullptr;
 #if !defined(MOCK_TEXTURE) && !defined(MOCK_CUDA)
     if (buf && buf->d)
         cudaFree(buf->d);
@@ -57,7 +61,7 @@ void QOptical::init()
     buf = QBuf<unsigned>::Upload(optical) ; 
     d_optical = (quad*)buf->d ; 
 #endif
-    INSTANCE = this;
+    SGpuWorkerLocal::get<QOptical>(INSTANCE) = this;
 }
 
 

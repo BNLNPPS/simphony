@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 #include <csignal>
 #include <memory>
 #include <sstream>
@@ -24,7 +25,10 @@
 const plog::Severity QScint::LEVEL = SLOG::EnvLevel("QScint", "DEBUG");
 
 const QScint* QScint::INSTANCE = nullptr;
-const QScint* QScint::Get(){ return INSTANCE ;  }
+const QScint* QScint::Get()
+{
+    return SGpuWorkerLocal::get<QScint>(INSTANCE);
+}
 
 /**
 QScint::QScint
@@ -37,8 +41,8 @@ QScint::QScint
 
 QScint::~QScint()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QScint>(INSTANCE) = nullptr;
     if (d_scint)
         cudaFree(d_scint);
     delete tex;
@@ -55,7 +59,7 @@ QScint::QScint(const NP* icdf, unsigned hd_factor) :
     tex = MakeScintTex(src, hd_factor);
     scint = MakeInstance(tex);
     d_scint = QU::UploadArray<qscint>(scint, 1, "QScint::QScint/d_scint");
-    INSTANCE = this;
+    SGpuWorkerLocal::get<QScint>(INSTANCE) = this;
 }
 
 qscint* QScint::MakeInstance(const QTex<float>* tex) // static 

@@ -180,7 +180,7 @@ inline QPMT<T>::QPMT(const NPFold* jpmt) :
     }
     catch (...)
     {
-        QProp<T>::INSTANCE = previous_prop;
+        QProp<T>::Set(previous_prop);
         throw;
     }
 }

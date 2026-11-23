@@ -79,7 +79,7 @@ tracking is also run for validation.
 | `numphoton` | Number of photons to generate |
 | `wavelength` | Photon wavelength (nm) |
 
-### `simg4ox` execution model
+## `simg4ox` execution model
 
 `simg4ox` gives the same generated torch photons to Geant4 CPU tracking and
 Simphony GPU tracking. With `--particle e-` (or another charged primary), Geant4
@@ -88,24 +88,50 @@ GPU optical transport; optical secondaries are not placed on the CPU stack.
 
 Select the Geant4 run manager with `--threads N`. `N=1`, the default, uses the
 serial run manager. `N>1` requires a multithreaded Geant4 build and creates `N`
-CPU workers. This choice must be made before the macro is read, so
-`/run/numberOfThreads` is not the thread-selection interface for `simg4ox`.
-Use a macro such as `tests/run_mt.mac` for run initialization and event count:
+CPU workers, each with its own actions and sensitive detectors. Charged-particle
+gensteps stay with their event until submission to the GPU backend. Set the
+worker count on the command line before Geant4 reads the macro.
+
+### GPU dispatch
+
+`--gpu-dispatch` selects how a Geant4 event reaches the GPU. The default,
+`auto`, selects `pool` when `--threads` is greater than one **and** CUDA sees
+more than one GPU. Otherwise it selects `direct`. The startup log and timing
+files report the selected backend. Set `CUDA_VISIBLE_DEVICES` to select cards
+for the job and run `simg4ox --list-gpus` to see their CUDA ordinals and UUIDs.
+
+| Backend (`gpu_dispatch`) | Where GPU transport runs | Timing `dispatch_mode` |
+|---------|--------------------------|------------------------|
+| `direct` | On the first visible GPU, in the application process. MT workers take turns in event-ID order. | `blocking` in serial, `synchronous` in MT |
+| `pool` | One helper process per visible GPU. Different helpers can process events concurrently. | `synchronous` |
+| `threads` | One service thread per visible GPU, in the application process. | `asynchronous` |
+
+The timing field `dispatch_mode` describes when Geant4 can start another event.
+
+- **`blocking`** — Serial Geant4 waits for the current event's GPU transport and hit collection to finish before starting the next event.
+- **`synchronous`** — Each Geant4 worker waits for its own event's GPU result. Other workers can continue tracking their events.
+- **`asynchronous`** — A Geant4 worker can start its next event as soon as the GPU queue accepts the current one. The worker can still wait for space in a full queue.
+
+Both `pool` and `threads` require `--threads` greater than one and work with a
+single visible GPU. With `threads`, the shared queue can hold as many waiting
+events as there are visible GPUs, in addition to events in service. At run end,
+`simg4ox` waits for outstanding events and writes hits in event-ID order.
+If native dispatch fails, each Geant4 worker stops at its event boundary and
+`simg4ox` reports the first GPU error before publishing run-wide hits.
+Recording the full photon history during Geant4 tracking requires the serial
+run manager (`--threads 1`).
+
+From the repository root, this command runs five torch events with four Geant4
+CPU workers and one GPU service thread per visible device.
 
 ```bash
 simg4ox -g tests/geom/opticks_raindrop.gdml -c dev \
-    -m tests/run_mt.mac -s 42 --threads 4
+    -m tests/run_mt.mac -s 42 --threads 4 --gpu-dispatch threads
 ```
 
-In MT mode, actions and sensitive detectors are worker-local. With one visible
-GPU, completed events share one process-wide Opticks context and GPU launches
-are serialized in event-ID order. With multiple visible GPUs, the default
-dispatch starts one helper per device and sends ready events to available helpers.
-Geant4 CPU tracking remains multithreaded in both modes. Run-wide CPU and GPU
-hits are merged in event-ID order. Full CPU-side Opticks photon-history
-recording is available only with the serial run manager.
-Charged MT gensteps remain event-local until their worker acquires a GPU.
-Both source modes support `--threads N`.
+For compact GPU hits (`event.mode_lite` set to `Lite` or `DebugCompare`), select
+`direct` or `threads` explicitly. A `pool` run fails if an event produces
+nonempty compact hits. See [run-wide hit arrays](#run-wide-hit-arrays).
 
 ## Defining primary particles
 
@@ -143,19 +169,16 @@ the GDML must define properties using the correct syntax.
 </define>
 ```
 
-2. Both old and new style property names are required for Simphony
-   compatibility:
+2. Use Geant4 11.x property names for the scintillation spectrum, yield, and
+   time constant. Simphony reads `SCINTILLATIONCOMPONENT1` directly. For older
+   geometries, it also accepts the legacy `FASTCOMPONENT` and `SLOWCOMPONENT`
+   pair.
 
 ```xml
 <material name="Crystal">
-    <!-- New Geant4 11.x names -->
     <property name="SCINTILLATIONYIELD" ref="SCINT_YIELD"/>
     <property name="SCINTILLATIONCOMPONENT1" ref="SCINT_SPECTRUM"/>
     <property name="SCINTILLATIONTIMECONSTANT1" ref="FAST_TIME_CONST"/>
-    <!-- Old-style names for Opticks U4Scint -->
-    <property name="FASTCOMPONENT" ref="SCINT_SPECTRUM"/>
-    <property name="SLOWCOMPONENT" ref="SCINT_SPECTRUM"/>
-    <property name="REEMISSIONPROB" ref="REEMISSION_PROB"/>
 </material>
 ```
 
@@ -200,12 +223,18 @@ without the final `A000` or `B000` event-index subdirectory. The app-level
 `Config` interface does not expose a separate save-mode field; prefer
 `Config::output_dir` for controlling where event folders are written.
 
-`simg4ox` also writes application-level run aggregates directly under
-`Config::output_dir`: `s_hits.npy` contains Simphony GPU hits and `g_hits.npy`
-contains Geant4 sensitive-detector hits. Both have shape `(H, 4, 4)`, dtype
-`float32`, and the `sphoton` layout described below. They are written in both
-serial and MT modes. In MT mode, CPU-side history folders are not produced, but
-`g_hits.npy` is still written from the merged Geant4 hit collections.
+### Run-wide hit arrays
+
+`simg4ox` writes application-level run aggregates directly under
+`Config::output_dir` in event-ID order in serial and MT runs. With
+`event.mode_lite=Standard`, `s_hits.npy` contains GPU hits as `float32`
+with shape `(H, 4, 4)` in the `sphoton` layout. With `Lite` or
+`DebugCompare`, it contains the selected compact GPU hits as `uint32`
+with shape `(H, 4)` for the direct and native thread backends, including
+empty arrays. The subprocess pool requires full photon records and reports
+an error if an event produces compact GPU hits. Its empty GPU hit array has
+shape `(0, 4, 4)` and dtype `float32`. Geant4 hits in `g_hits.npy` always
+use `float32` with shape `(H, 4, 4)`.
 
 ### File schemas
 
@@ -423,14 +452,17 @@ shape `(N, 4, 4)` and `q3 = arr.view(np.uint32)[:, 3, :]`.
 
 ### Device identity in multi-GPU event timings
 
-The optional additive timing columns `gpu_device_id` and `gpu_uuid` identify the
-backend assigned to each event; zero-work events use `-1` and an empty UUID.
+`gpu_dispatch` records the backend selected for the run. `dispatch_mode`
+describes when a Geant4 worker can start its next event. Both fields are
+defined in [GPU dispatch](#gpu-dispatch).
+
+The `gpu_device_id` and `gpu_uuid` columns identify the CUDA device that
+processed each event. Events with no GPU work use `-1` and an empty UUID.
 `gpu_service_start_offset_s`, `gpu_service_end_offset_s`, and
 `gpu_cleanup_end_offset_s` delimit backend staging/transport/synchronization and
 subsequent hit-copy/reset work. Offsets share the parent run's monotonic origin.
-`gpu_dispatch` is `direct` or `pool`; the manifest lists `gpu_devices`, `num_gpus`,
-and the timing boundary definitions. The existing `dispatch_mode` still describes
-the synchronous/blocking Geant4 worker behavior.
+The manifest lists `gpu_devices`, `num_gpus`, and the timing boundary definitions.
+Its `run_id` identifies successive Geant4 runs that reuse event IDs.
 
 Final `s_hits.npy` and `g_hits.npy` preserve event-ID ordering even when GPUs
 complete events out of order. Per-event hit counts in the timing CSV delimit each

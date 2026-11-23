@@ -231,8 +231,9 @@ Canonical invokation from CSGOptiX::CSGOptiX//CSGOptiX::initGeometry
 
 **/
 
-void SBT::setFoundry(const CSGFoundry* foundry_)
+void SBT::setFoundry(const CSGFoundry* foundry_, const CSGPrim* prims)
 {
+    device_prims = prims;
     foundry = foundry_ ;          // analytic
     scene = foundry->getScene();  // triangulated
 
@@ -322,7 +323,8 @@ SBT::createGAS
 
 void SBT::createGAS(unsigned gas_idx)
 {
-    auto& gas = vgas[gas_idx];
+    OptixDeviceContext context = properties->context;
+    auto&              gas = vgas[gas_idx];
 
     bool trimesh = foundry->isSolidTrimesh(gas_idx); // now based on forced triangulation config
 
@@ -348,15 +350,15 @@ void SBT::createGAS(unsigned gas_idx)
 
         auto& xmg = xgas[gas_idx];
         xmg = SOPTIX_MeshGroup::Create(mg);
-        gas = SOPTIX_Accel::Create(Ctx::context, xmg->bis);
+        gas = SOPTIX_Accel::Create(context, xmg->bis);
     }
     else
     {
         // analytic geometry
-        SCSGPrimSpec ps = foundry->getPrimSpec(gas_idx);
+        SCSGPrimSpec ps = foundry->getPrimSpecDevice(gas_idx, device_prims);
         auto&        bi = vbis.emplace_back();
         bi = new SOPTIX_BuildInput_CPA(ps);
-        gas = SOPTIX_Accel::Create(Ctx::context, bi);
+        gas = SOPTIX_Accel::Create(context, bi);
     }
 }
 
@@ -410,6 +412,7 @@ Hmm: usually only one IAS.
 
 void SBT::createIAS(unsigned ias_idx)
 {
+    OptixDeviceContext context = properties->context;
     unsigned num_inst = foundry->getNumInst();
     unsigned num_ias_inst = foundry->getNumInstancesIAS(ias_idx, emm);
     LOG(LEVEL)
@@ -430,7 +433,7 @@ void SBT::createIAS(unsigned ias_idx)
     auto& ia = vbis.emplace_back();
     ia = new SOPTIX_BuildInput_IA(instances);
     auto& ias = vias.emplace_back();
-    ias = SOPTIX_Accel::Create(Ctx::context, ia);
+    ias = SOPTIX_Accel::Create(context, ia);
 }
 
 /**
