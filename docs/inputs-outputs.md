@@ -199,11 +199,14 @@ without the final `A000` or `B000` event-index subdirectory. The app-level
 `Config::output_dir` for controlling where event folders are written.
 
 `simg4ox` also writes application-level run aggregates directly under
-`Config::output_dir`: `s_hits.npy` contains Simphony GPU hits and `g_hits.npy`
-contains Geant4 sensitive-detector hits. Both have shape `(H, 4, 4)`, dtype
-`float32`, and the `sphoton` layout described below. They are written in both
-serial and MT modes. In MT mode, CPU-side history folders are not produced, but
-`g_hits.npy` is still written from the merged Geant4 hit collections.
+`Config::output_dir` in event-ID order in serial and MT runs. With
+`event.mode_lite=Standard`, `s_hits.npy` contains GPU hits as `float32`
+with shape `(H, 4, 4)` in the `sphoton` layout. With `Lite` or
+`DebugCompare`, it contains the selected compact GPU hits as `uint32`
+with shape `(H, 4)` for the direct and native thread backends. The subprocess
+pool uses its existing full-photon wire format. `g_hits.npy` contains Geant4 sensitive-detector
+hits as `float32` with shape `(H, 4, 4)` in all three modes, including
+MT runs. Empty arrays retain their configured dtype and shape.
 
 ### File schemas
 

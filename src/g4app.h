@@ -368,13 +368,13 @@ struct Simg4oxRun : G4Run
 {
     struct EventHits
     {
-        std::vector<sphoton> gpu;
+        std::shared_ptr<const NP> gpu;
         std::vector<sphoton> g4;
     };
 
     std::map<G4int, EventHits> hits_by_event;
 
-    void AddEvent(G4int event_id, std::vector<sphoton> gpu_hits, std::vector<sphoton> g4_hits)
+    void AddEvent(G4int event_id, std::unique_ptr<NP> gpu_hits, std::vector<sphoton> g4_hits)
     {
         hits_by_event.insert_or_assign(event_id, EventHits{std::move(gpu_hits), std::move(g4_hits)});
     }
@@ -388,35 +388,28 @@ struct Simg4oxRun : G4Run
         G4Run::Merge(run);
     }
 
-    static std::vector<sphoton> Flatten(
-        const std::map<G4int, EventHits>& events,
-        const std::vector<sphoton> EventHits::* member)
+    std::unique_ptr<NP> GPUHits(bool helper_pool) const
+    {
+        std::vector<const NP*> arrays;
+        for (const auto& [event_id, hits] : hits_by_event)
+            if (hits.gpu)
+                arrays.push_back(hits.gpu.get());
+        if (helper_pool && arrays.empty())
+            return std::unique_ptr<NP>(sphoton::zeros(0));
+        return simphony::ConcatenateGpuHits(arrays);
+    }
+
+    std::vector<sphoton> G4Hits() const
     {
         size_t total = 0;
-        for (const auto& [event_id, hits] : events)
-        {
-            (void)event_id;
-            total += (hits.*member).size();
-        }
+        for (const auto& [event_id, hits] : hits_by_event)
+            total += hits.g4.size();
 
         std::vector<sphoton> flattened;
         flattened.reserve(total);
-        for (const auto& [event_id, hits] : events)
-        {
-            (void)event_id;
-            const auto& event_hits = hits.*member;
-            flattened.insert(flattened.end(), event_hits.begin(), event_hits.end());
-        }
+        for (const auto& [event_id, hits] : hits_by_event)
+            flattened.insert(flattened.end(), hits.g4.begin(), hits.g4.end());
         return flattened;
-    }
-
-    std::vector<sphoton> GPUHits() const
-    {
-        return Flatten(hits_by_event, &EventHits::gpu);
-    }
-    std::vector<sphoton> G4Hits() const
-    {
-        return Flatten(hits_by_event, &EventHits::g4);
     }
 };
 
@@ -565,7 +558,7 @@ struct EventAction : G4UserEventAction
         return g4_hits;
     }
 
-    std::vector<sphoton> SimulateOnGPU(int event_id, bool has_gpu_work, std::optional<simphony::EventBuffer> input)
+    std::unique_ptr<NP> SimulateOnGPU(int event_id, bool has_gpu_work, std::optional<simphony::EventBuffer> input)
     {
         if (shared_state->gpu_pool)
         {
@@ -599,7 +592,7 @@ struct EventAction : G4UserEventAction
                                           result.service_start_ns, result.service_end_ns, result.cleanup_end_ns);
                     timing->ReleaseGpu();
                 }
-                return std::move(result.hits);
+                return result.hits.empty() ? nullptr : MakePhotonArray(result.hits);
             }
             catch (const std::exception& error)
             {
@@ -684,7 +677,7 @@ struct EventAction : G4UserEventAction
         }
 
         auto gpu_hits = SimulateOnGPU(event_id, has_gpu_work, std::move(input));
-        const size_t num_gpu_hits = gpu_hits.size();
+        const size_t num_gpu_hits = gpu_hits ? gpu_hits->shape[0] : 0;
         G4cout << "EventAction::EndOfEventAction: Event " << event_id
                << ": Collected GPU hits: " << num_gpu_hits << G4endl;
         run->AddEvent(event_id, std::move(gpu_hits), std::move(g4_hits));
@@ -1028,11 +1021,12 @@ struct RunAction : G4UserRunAction
                 shared_state->gpu_pool.reset();
             }
             const auto* simg4ox_run = static_cast<const Simg4oxRun*>(run);
-            auto        gpu_hits = shared_state->thread_pool ? shared_state->thread_pool->FinishRun(timing) : simg4ox_run->GPUHits();
+            auto        gpu_hits = shared_state->thread_pool ? shared_state->thread_pool->FinishRun(timing)
+                                                         : simg4ox_run->GPUHits(shared_state->gpu_options.has_value());
             auto        g4_hits = simg4ox_run->G4Hits();
 
             simphony::RunOutput output;
-            SaveHits(gpu_hits, output.Stage(cfg.output_dir / "s_hits.npy"));
+            gpu_hits->save(output.Stage(cfg.output_dir / "s_hits.npy").c_str());
             SaveHits(g4_hits, output.Stage(cfg.output_dir / "g_hits.npy"));
             if (timing)
             {
@@ -1046,7 +1040,7 @@ struct RunAction : G4UserRunAction
                 EventTimingProfile::WriteStaged(output.Stage(EventTimingProfile::Path()));
             output.Publish();
 
-            G4cout << "RunAction::EndOfRunAction: Total GPU hits: " << gpu_hits.size() << G4endl;
+            G4cout << "RunAction::EndOfRunAction: Total GPU hits: " << gpu_hits->shape[0] << G4endl;
             G4cout << "RunAction::EndOfRunAction: Total G4  hits: " << g4_hits.size() << G4endl;
             if (timing)
                 G4cout << "RunAction::EndOfRunAction: Event timing: " << timing->output() << G4endl;

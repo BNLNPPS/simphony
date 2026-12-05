@@ -19,9 +19,14 @@ struct GpuDevice;
 
 struct GpuEventResult
 {
-    size_t               photons{};
-    std::vector<sphoton> hits;
+    size_t              photons{};
+    std::unique_ptr<NP> hits;
+
+    size_t hitCount() const;
 };
+
+/** Combine nonempty event hit arrays in the supplied order, using the configured layout for an empty run. */
+std::unique_ptr<NP> ConcatenateGpuHits(const std::vector<const NP*>& hits);
 
 /** Transport one nonempty event on the calling thread's device and collect its hits.
  * A null buffer indicates that the serial recorder already prepared the inputs.
@@ -41,7 +46,7 @@ class GpuThreadPool
     /** Transfer an event at its Geant4 boundary. A full queue applies backpressure. */
     void Submit(EventBuffer buffer, size_t g4_hits, EventTimingRecorder* producer);
     /** Wait for all submissions, merge GPU timings and return hits in event order. */
-    std::vector<sphoton> FinishRun(EventTimingRecorder* master);
+    std::unique_ptr<NP> FinishRun(EventTimingRecorder* master);
 
   private:
     struct Job

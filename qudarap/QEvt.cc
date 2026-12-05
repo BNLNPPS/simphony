@@ -283,6 +283,11 @@ void QEvt::clear()
     delete gs ;
     gs = nullptr ;
     input_photon.reset();
+    if (d_input_photon)
+    {
+        evt->input_photon = nullptr;
+        d_input_photon.reset();
+    }
     photon_slot_offset = 0;
 }
 
@@ -530,8 +535,14 @@ void QEvt::setInputPhotonAndUpload()
     checkInputPhoton();
 
     int numph = input_photon->shape[0] ;
-    setNumPhoton( numph );
-    QU::copy_host_to_device<sphoton>( evt->photon, (sphoton*)input_photon->bytes(), numph );
+    if (numph && !evt->with_photon())
+    {
+        d_input_photon.reset(QU::device_alloc<sphoton>(numph, "QEvt input photons"));
+        evt->input_photon = d_input_photon.get();
+    }
+    setNumPhoton(numph);
+    if (numph)
+        QU::copy_host_to_device(evt->photon ? evt->photon : evt->input_photon, input_photon->cvalues<sphoton>(), numph);
 }
 
 

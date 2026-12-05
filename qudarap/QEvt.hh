@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
 #include <memory>
 
 struct sevent ;
@@ -111,7 +112,8 @@ private:
     const NP*         gs ;
     unsigned long long photon_slot_offset;
 
-    std::unique_ptr<NP> input_photon;
+    std::unique_ptr<NP>                           input_photon;
+    std::unique_ptr<sphoton, decltype(&cudaFree)> d_input_photon{nullptr, cudaFree};
 
   public:
     int               upload_count ;

@@ -311,8 +311,17 @@ function(add_simg4ox_worker_timing_test TEST_NAME THREAD_COUNT)
     )
 endfunction()
 
+function(add_simg4ox_compact_hits_test threads)
+    set(name "Integration.simg4ox_compact_hits.${threads}")
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_compact_hits.py $<TARGET_FILE:simg4ox> ${threads})
+    set_tests_properties(${name} PROPERTIES LABELS "integration;gpu" TIMEOUT 300)
+endfunction()
+
+add_simg4ox_compact_hits_test(1)
 add_simg4ox_worker_timing_test(Integration.simg4ox_serial_control 1)
 if(Geant4_multithreaded_FOUND)
+    add_simg4ox_compact_hits_test(2)
     add_simg4ox_worker_timing_test(Integration.simg4ox_multithread 2)
     foreach(source IN ITEMS torch cerenkov scintillation zero)
         set(test_name "Integration.simg4ox_native_multi_gpu.${source}")

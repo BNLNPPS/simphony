@@ -14,6 +14,7 @@
 #include "sysrap/NP.hh"
 #include "sysrap/SEventConfig.hh"
 #include "sysrap/SEvt.hh"
+#include "sysrap/sphotonlite.h"
 
 namespace
 {
@@ -38,6 +39,18 @@ size_t requiredSlots(const simphony::EventBuffer& buffer)
 
 namespace simphony
 {
+size_t GpuEventResult::hitCount() const
+{
+    return hits ? hits->shape[0] : 0;
+}
+
+std::unique_ptr<NP> ConcatenateGpuHits(const std::vector<const NP*>& hits)
+{
+    if (!hits.empty())
+        return std::unique_ptr<NP>(NP::Concatenate(hits));
+    return std::unique_ptr<NP>(SEventConfig::ModeLite() ? sphotonlite::zeros(0) : sphoton::zeros(0));
+}
+
 GpuEventResult SimulateGpuEvent(int event_id, const EventBuffer* buffer, std::unique_ptr<NP>& input,
                                 EventTimingRecorder* timing)
 {
@@ -62,9 +75,10 @@ GpuEventResult SimulateGpuEvent(int event_id, const EventBuffer* buffer, std::un
     if (timing)
         timing->EndGpu();
 
-    GpuEventResult result{static_cast<size_t>(evt->getNumPhotonCollected()), std::vector<sphoton>(evt->getNumHit())};
-    for (size_t i = 0; i < result.hits.size(); ++i)
-        evt->getHit(result.hits[i], i);
+    GpuEventResult result;
+    result.photons = evt->getNumPhotonCollected();
+    if (const NP* hits = evt->getHit(); hits && hits->shape[0] > 0)
+        result.hits.reset(hits->copy());
     simphony::reset(event_id);
     return result;
 }
@@ -150,7 +164,7 @@ void GpuThreadPool::Submit(EventBuffer buffer, size_t g4_hits, EventTimingRecord
     changed_.notify_all();
 }
 
-std::vector<sphoton> GpuThreadPool::FinishRun(EventTimingRecorder* master)
+std::unique_ptr<NP> GpuThreadPool::FinishRun(EventTimingRecorder* master)
 {
     std::unique_lock lock(mutex_);
     changed_.wait(lock, [&] { return error_ || (pending_.empty() && !active_); });
@@ -164,18 +178,18 @@ std::vector<sphoton> GpuThreadPool::FinishRun(EventTimingRecorder* master)
     if (master)
         for (auto& device : devices_)
             master->Merge(*device.timing);
-    std::vector<sphoton> hits;
-    size_t               count = 0;
-    for (const auto& item : results_) count += item.second.hits.size();
-    hits.reserve(count);
+    std::vector<const NP*> hits;
+    hits.reserve(results_.size());
     for (const auto& [event, result] : results_)
     {
         G4cout << "EventAction::SimulateOnGPU: Event " << event << ": Simulated GPU photons: " << result.photons << G4endl;
-        G4cout << "EventAction::EndOfEventAction: Event " << event << ": Collected GPU hits: " << result.hits.size() << G4endl;
-        hits.insert(hits.end(), result.hits.begin(), result.hits.end());
+        G4cout << "EventAction::EndOfEventAction: Event " << event << ": Collected GPU hits: " << result.hitCount() << G4endl;
+        if (result.hits)
+            hits.push_back(result.hits.get());
     }
+    auto combined = ConcatenateGpuHits(hits);
     results_.clear();
-    return hits;
+    return combined;
 }
 
 void GpuThreadPool::Serve(int ordinal)
@@ -218,7 +232,7 @@ void GpuThreadPool::Serve(int ordinal)
             if (timing)
             {
                 timing->ReleaseGpu();
-                timing->EndEvent(result.hits.size(), job.g4_hits);
+                timing->EndEvent(result.hitCount(), job.g4_hits);
             }
 
             lock.lock();
