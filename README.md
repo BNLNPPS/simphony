@@ -32,6 +32,17 @@ cmake --build build
 ctest --test-dir build
 ```
 
+Simphony requires an out-of-source build. From the source directory, run
+`make clean` to remove build products and keep the CMake configuration, or
+`make distclean` to delete the entire build directory, including saved outputs.
+Both default to `build/`. For another location, pass its physical directory,
+for example `make clean BUILD_DIR="/scratch/my build"`. Run `make` for help.
+
+Cleanup checks that the CMake cache belongs to this checkout and build location.
+If the build directory itself is a symlink, pass its target. A missing directory
+is a no-op. For a directory without a cache, `clean` skips it and `distclean`
+removes it only if it is empty.
+
 You can edit and build without a GPU. Running Simphony and its GPU-backed tests
 requires a CUDA-capable NVIDIA GPU.
 

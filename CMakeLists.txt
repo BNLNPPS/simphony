@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 
+# An in-source configure with the Unix Makefiles generator would overwrite the tracked Makefile.
+file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" simphony_source_dir)
+file(REAL_PATH "${CMAKE_CURRENT_BINARY_DIR}" simphony_binary_dir)
+if(simphony_source_dir STREQUAL simphony_binary_dir)
+    message(FATAL_ERROR "Simphony requires an out-of-source build. Use cmake -S . -B build.")
+endif()
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
