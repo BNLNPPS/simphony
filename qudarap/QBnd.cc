@@ -33,8 +33,11 @@
 const plog::Severity QBnd::LEVEL = SLOG::EnvLevel("QBnd", "DEBUG"); 
 #endif
 
-const QBnd* QBnd::INSTANCE = nullptr ; 
-const QBnd* QBnd::Get(){ return SGpuWorkerLocal::get<QBnd>(INSTANCE) ; }
+const QBnd* QBnd::INSTANCE = nullptr;
+const QBnd* QBnd::Get()
+{
+    return SGpuWorkerLocal::get<QBnd>(INSTANCE);
+}
 
 /**
 QBnd::MakeInstance
@@ -77,7 +80,6 @@ Narrows the NP array if wide and creates GPU texture
 
 **/
 
-
 QBnd::~QBnd()
 {
     delete tex;
@@ -100,7 +102,7 @@ QBnd::QBnd(const NP* buf)
 
 void QBnd::init()
 {
-    SGpuWorkerLocal::get<QBnd>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QBnd>(INSTANCE) = this;
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
     d_qb = qb ;  
 #else

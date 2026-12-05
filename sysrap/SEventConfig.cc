@@ -22,14 +22,12 @@
 
 #include "SPath.hh"   // only SPath::Make to replace
 
-
-
-#include "SGpuWorkerLocal.hh"
-#include "SEventConfig.hh"
-#include "SRG.h"  // raygenmode
-#include "SRM.h"  // runningmode
-#include "SComp.h"
 #include "OpticksPhoton.hh"
+#include "SComp.h"
+#include "SEventConfig.hh"
+#include "SGpuWorkerLocal.hh"
+#include "SRG.h" // raygenmode
+#include "SRM.h" // runningmode
 
 #include "SLOG.hh"
 

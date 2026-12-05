@@ -1563,7 +1563,8 @@ SCSGPrimSpec CSGFoundry::getPrimSpecDevice(unsigned solidIdx, const CSGPrim* dev
 {
     assert(device_prims);
     const CSGSolid* so = solid.data() + solidIdx ;  // get the primOffset from CPU side solid
-    SCSGPrimSpec ps = CSGPrim::MakeSpec( device_prims,  so->primOffset, so->numPrim ); ;
+    SCSGPrimSpec    ps = CSGPrim::MakeSpec(device_prims, so->primOffset, so->numPrim);
+    ;
     ps.device = true ;
     return ps ;
 }
@@ -3420,8 +3421,7 @@ CSGDeviceGeometry CSGFoundry::uploadGeometry() const
         prim.empty() ? nullptr : CU::UploadArray<CSGPrim>(prim.data(), prim.size()),
         node.empty() ? nullptr : CU::UploadArray<CSGNode>(node.data(), node.size()),
         plan.empty() ? nullptr : CU::UploadArray<float4>(plan.data(), plan.size()),
-        itra.empty() ? nullptr : CU::UploadArray<qat4>(itra.data(), itra.size())
-    };
+        itra.empty() ? nullptr : CU::UploadArray<qat4>(itra.data(), itra.size())};
 }
 
 bool CSGFoundry::isUploaded() const

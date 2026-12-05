@@ -184,7 +184,6 @@ void Params::set_photon_slot_offset(unsigned long long photon_slot_offset_)
     photon_slot_offset = photon_slot_offset_ ;
 }
 
-
 Params* Params::device_alloc()
 {
     Params* d_param = nullptr;

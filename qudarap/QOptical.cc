@@ -22,9 +22,11 @@
 const plog::Severity QOptical::LEVEL = SLOG::EnvLevel("QOptical", "DEBUG");
 #endif
 
-const QOptical* QOptical::INSTANCE = nullptr ; 
-const QOptical* QOptical::Get(){ return SGpuWorkerLocal::get<QOptical>(INSTANCE) ; }
-
+const QOptical* QOptical::INSTANCE = nullptr;
+const QOptical* QOptical::Get()
+{
+    return SGpuWorkerLocal::get<QOptical>(INSTANCE);
+}
 
 QOptical::~QOptical()
 {
@@ -44,7 +46,7 @@ QOptical::QOptical(const NP* optical_)
 
 void QOptical::init()
 {
-    SGpuWorkerLocal::get<QOptical>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QOptical>(INSTANCE) = this;
 
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
 

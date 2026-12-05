@@ -16,9 +16,12 @@
 
 #include "QUDA_CHECK.h"
 
-const plog::Severity QRng::LEVEL = SLOG::EnvLevel("QRng", "DEBUG"); 
-const QRng* QRng::INSTANCE = nullptr ; 
-const QRng* QRng::Get(){ return SGpuWorkerLocal::get<QRng>(INSTANCE) ;  }
+const plog::Severity QRng::LEVEL = SLOG::EnvLevel("QRng", "DEBUG");
+const QRng*          QRng::INSTANCE = nullptr;
+const QRng* QRng::Get()
+{
+    return SGpuWorkerLocal::get<QRng>(INSTANCE);
+}
 
 namespace
 {
@@ -70,7 +73,7 @@ QRng::QRng(unsigned skipahead_event_offset_) :
 
 void QRng::init()
 {
-    SGpuWorkerLocal::get<QRng>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QRng>(INSTANCE) = this;
     assert(parse_rc == 0 ); 
 
     initMeta(); 

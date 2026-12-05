@@ -101,8 +101,8 @@ struct CSGDeviceGeometry
 {
     CSGPrim* prim;
     CSGNode* node;
-    float4* plan;
-    qat4* itra;
+    float4*  plan;
+    qat4*    itra;
 };
 
 struct CSG_API CSGFoundry : public SGeo
@@ -366,7 +366,10 @@ struct CSG_API CSGFoundry : public SGeo
 
     void upload();
     CSGDeviceGeometry uploadGeometry() const;
-    CSGDeviceGeometry deviceGeometry() const { return {d_prim, d_node, d_plan, d_itra}; }
+    CSGDeviceGeometry deviceGeometry() const
+    {
+        return {d_prim, d_node, d_plan, d_itra};
+    }
     bool isUploaded() const ;
 
     void inst_find_unique();

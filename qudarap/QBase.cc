@@ -1,6 +1,6 @@
 #include "SGpuWorkerLocal.hh"
-#include <sstream>
 #include <limits>
+#include <sstream>
 
 #include "ssys.h"
 
@@ -20,7 +20,10 @@ const plog::Severity QBase::LEVEL = SLOG::EnvLevel("QBase", "DEBUG");
 #endif
 
 const QBase* QBase::INSTANCE = nullptr ;
-const QBase* QBase::Get(){ return SGpuWorkerLocal::get<QBase>(INSTANCE) ; }
+const QBase* QBase::Get()
+{
+    return SGpuWorkerLocal::get<QBase>(INSTANCE);
+}
 
 qbase* QBase::MakeInstance() // static
 {
@@ -28,7 +31,6 @@ qbase* QBase::MakeInstance() // static
     base->pidx = ssys::getenvuint64spec("PIDX", "X40") ;  // X40 sentinel  0xffffffffff  (0x1<<40)-1
     return base ;
 }
-
 
 QBase::~QBase()
 {
@@ -60,7 +62,7 @@ Tried changing the visible devices but seems to make no difference::
 
 void QBase::init()
 {
-    SGpuWorkerLocal::get<QBase>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QBase>(INSTANCE) = this;
 
 #if defined(MOCK_CURAND) || defined(MOCK_CUDA)
     d_base = base ;

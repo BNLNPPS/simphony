@@ -18,8 +18,8 @@ OptiX 7.0::
                            limitMaxSbtOffset :   16777215    ffffff
 **/
 
-#include <string>
 #include <optix.h>
+#include <string>
 
 struct Properties 
 {
@@ -31,7 +31,7 @@ struct Properties
     unsigned limitMaxInstanceId ;
     unsigned limitNumBitsInstanceVisibilityMask ;
     unsigned limitMaxSbtRecordsPerGas ;
-    unsigned limitMaxSbtOffset ;   
+    unsigned limitMaxSbtOffset;
 
     OptixDeviceContext context;
     explicit Properties(OptixDeviceContext context);

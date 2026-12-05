@@ -83,7 +83,6 @@ struct CSGOPTIX_API CSGOptiX : public SSimulator
     Params*           params  ;
     Params*           device_params = nullptr;
 
-
     Ctx* ctx ;
     PIP* pip ;
     SBT* sbt ;
@@ -105,9 +104,8 @@ private:
     static void InitSim(  SSim* ssim );
     static CSGDeviceGeometry InitGeo(CSGFoundry* fd);
 
-public:
+  public:
     static CSGOptiX* Create(CSGFoundry* foundry );
-
 
     CSGOptiX(const CSGOptiX&) = delete;
     CSGOptiX& operator=(const CSGOptiX&) = delete;
@@ -115,68 +113,69 @@ public:
     CSGOptiX(const CSGFoundry* foundry );
 
 private:
-    CSGOptiX(const CSGFoundry* foundry, const CSGDeviceGeometry& geometry);
-    void init(const CSGDeviceGeometry& geometry);
-    void initMeta();
-    void initCtx();
-    void initPIP();
-    void initSBT();
-    void initCheckSim();
-    void initStack();
-    void initParams();
-    void initGeometry(const CSGDeviceGeometry& geometry);
-    void initSimulate();
-    void initRender();
-    void initPIDXYZ();
- public:
-    void setExternalDevicePixels(uchar4* _d_pixel );
-    void destroy();
- public:
+  CSGOptiX(const CSGFoundry* foundry, const CSGDeviceGeometry& geometry);
+  void init(const CSGDeviceGeometry& geometry);
+  void initMeta();
+  void initCtx();
+  void initPIP();
+  void initSBT();
+  void initCheckSim();
+  void initStack();
+  void initParams();
+  void initGeometry(const CSGDeviceGeometry& geometry);
+  void initSimulate();
+  void initRender();
+  void initPIDXYZ();
 
-    void setFrame();
-    void setFrame(const char* moi);
-    void setFrame(const float4& ce);
-    void setFrame(const sframe& fr_);
+public:
+  void setExternalDevicePixels(uchar4* _d_pixel);
+  void destroy();
 
-    static constexpr const char* _prepareParamRender_DEBUG = "CSGOptiX__prepareParamRender_DEBUG" ;
-    void prepareParamRender();
-    void prepareParamSimulate();
-    void prepareParam();
+public:
+  void setFrame();
+  void setFrame(const char* moi);
+  void setFrame(const float4& ce);
+  void setFrame(const sframe& fr_);
 
- private:
-    double launch();
- private:
-    const char* getRenderStemDefault() const ;
- public:
+  static constexpr const char* _prepareParamRender_DEBUG = "CSGOptiX__prepareParamRender_DEBUG";
+  void prepareParamRender();
+  void prepareParamSimulate();
+  void prepareParam();
 
-    bool handle_snap(int wanted_snap);
+private:
+  double launch();
 
-    double render(const char* stem_=nullptr);
-    void   render_save(const char* stem_=nullptr);
-    void   render_save_inverted(const char* stem_=nullptr);
-    void   render_save_(const char* stem_=nullptr, bool inverted=false);
+private:
+  const char* getRenderStemDefault() const;
 
-    double simtrace(int eventID);
-    double simulate(int eventID, bool reset);
-    void   reset(int eventID);
+public:
+  bool handle_snap(int wanted_snap);
 
-    NP* simulate(const NP* gs, int eventID);
+  double render(const char* stem_ = nullptr);
+  void render_save(const char* stem_ = nullptr);
+  void render_save_inverted(const char* stem_ = nullptr);
+  void render_save_(const char* stem_ = nullptr, bool inverted = false);
 
+  double simtrace(int eventID);
+  double simulate(int eventID, bool reset);
+  void reset(int eventID);
 
+  NP* simulate(const NP* gs, int eventID);
 
-    // these launch  methods fulfil SCSGOptix protocal base
-    // the latter two get invoked from QSim::simtrace QSim::simulate following genstep uploading
- public:
-    double render_launch();
- private:
-    double simtrace_launch();
-    double simulate_launch();
+  // these launch  methods fulfil SCSGOptix protocal base
+  // the latter two get invoked from QSim::simtrace QSim::simulate following genstep uploading
+public:
+  double render_launch();
 
- public:
-    const CSGFoundry* getFoundry() const ;
-    static std::string AnnotationTime( double dt, const char* extra=nullptr );
-    const char* getDefaultSnapPath() const ;
-    void snap(const char* path, bool inverted);
+private:
+  double simtrace_launch();
+  double simulate_launch();
+
+public:
+  const CSGFoundry* getFoundry() const;
+  static std::string AnnotationTime(double dt, const char* extra = nullptr);
+  const char* getDefaultSnapPath() const;
+  void snap(const char* path, bool inverted);
 
 #ifdef WITH_FRAME_PHOTON
     void writeFramePhoton(const char* dir, const char* name);

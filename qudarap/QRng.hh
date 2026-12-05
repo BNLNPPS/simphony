@@ -48,11 +48,10 @@ struct QUDARAP_API QRng
     qrng<RNG>*     d_qr ;  
     ULL            rngmax ;
 
+    QRng(unsigned skipahead_event_offset = 1);
+    void init();
 
-    QRng(unsigned skipahead_event_offset=1) ;  
-    void init(); 
-
-    void initMeta(); 
+    void initMeta();
 
     virtual ~QRng();
     QRng(const QRng&) = delete;

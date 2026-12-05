@@ -35,7 +35,6 @@ qcerenkov* QCerenkov::MakeInstance() // static
     return ck;
 }
 
-
 QCerenkov::~QCerenkov()
 {
     delete cerenkov;

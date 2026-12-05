@@ -41,13 +41,13 @@ const plog::Severity QPMT<T>::LEVEL = SLOG::EnvLevel("QPMT", "DEBUG");
 template<typename T>
 const QPMT<T>* QPMT<T>::INSTANCE = nullptr ;
 
-template<typename T>
-const QPMT<T>* QPMT<T>::Get(){ return SGpuWorkerLocal::get<QPMT<T>>(INSTANCE) ;  }
+template <typename T>
+const QPMT<T>* QPMT<T>::Get()
+{
+    return SGpuWorkerLocal::get<QPMT<T>>(INSTANCE);
+}
 
-
-
-
-template<typename T>
+template <typename T>
 QPMT<T>::~QPMT()
 {
     delete rindex_prop;
@@ -72,8 +72,9 @@ inline std::string QPMT<T>::Desc() // static
 {
     std::stringstream ss ;
     ss << "QPMT<" << ( sizeof(T) == 4 ? "float" : "double" ) << "> " ;
-    ss << " INSTANCE:" << ( Get() ? "YES" : "NO " ) << " " ;
-    if(Get()) ss << Get()->desc() ;
+    ss << " INSTANCE:" << (Get() ? "YES" : "NO ") << " ";
+    if (Get())
+        ss << Get()->desc();
     std::string str = ss.str();
     return str ;
 }
@@ -93,7 +94,7 @@ inline void QPMT<T>::init()
 {
     LOG(LEVEL) << "[" ;
 
-    SGpuWorkerLocal::get<QPMT<T>>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QPMT<T>>(INSTANCE) = this;
 
     const int ni = s_pmt::NUM_CAT ;   // 3:NNVT/HAMA/NNVT_HiQE
     const int nj = s_pmt::NUM_LAYR ;  // 4:Pyrex/ARC/PHC/Vacuum

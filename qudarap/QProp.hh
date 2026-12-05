@@ -38,21 +38,21 @@ template <typename T>
 struct QUDARAP_API QProp
 {
     static const plog::Severity LEVEL ;
-    static const QProp<T>*  INSTANCE ; 
-    static const QProp<T>*  Get(); 
+    static const QProp<T>*      INSTANCE;
+    static const QProp<T>* Get();
 
-    const NP* a  ;  
-    const T* pp ; 
-    unsigned nv ; 
+    const NP* a;
+    const T*  pp;
+    unsigned  nv;
 
-    unsigned ni ; 
-    unsigned nj ; 
-    unsigned nk ; 
+    unsigned ni;
+    unsigned nj;
+    unsigned nk;
 
-    qprop<T>* prop ; 
-    qprop<T>* d_prop ; 
+    qprop<T>* prop;
+    qprop<T>* d_prop;
 
-    QProp(const NP* a); 
+    QProp(const NP* a);
 
     virtual ~QProp();
     QProp(const QProp&) = delete;

@@ -370,7 +370,8 @@ Instanciated at near to main level in both running modes:
 
 **/
 
-CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) : CSGOptiX(foundry_, foundry_->deviceGeometry())
+CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
+    CSGOptiX(foundry_, foundry_->deviceGeometry())
 {
 }
 
@@ -558,10 +559,10 @@ from the uploaded CSGFoundry with SBT::createGeom.
 void CSGOptiX::initGeometry(const CSGDeviceGeometry& geometry)
 {
     LOG(LEVEL) << "[" ;
-    params->node = geometry.node ;
-    params->plan = geometry.plan ;
+    params->node = geometry.node;
+    params->plan = geometry.plan;
     params->tran = nullptr ;
-    params->itra = geometry.itra ;
+    params->itra = geometry.itra;
 
     bool is_uploaded =  params->node != nullptr ;
     LOG_IF(fatal, !is_uploaded) << "foundry must be uploaded prior to CSGOptiX::initGeometry " ;
@@ -672,7 +673,8 @@ void CSGOptiX::destroy()
     LOG(LEVEL);
     delete sbt ;
     delete pip ;
-    if (device_params) cudaFree(device_params);
+    if (device_params)
+        cudaFree(device_params);
     delete params;
     delete framebuf;
     delete meta;

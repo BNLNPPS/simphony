@@ -93,7 +93,7 @@ struct QUDARAP_API QEvt : public SCompProvider
     QEvt(const QEvt&) = delete;
     QEvt& operator=(const QEvt&) = delete;
 
-private:
+  private:
     void init();
     void init_SEvt();
 
@@ -112,7 +112,8 @@ private:
     unsigned long long photon_slot_offset;
 
     std::unique_ptr<NP> input_photon;
-public:
+
+  public:
     int               upload_count ;
 
     /**

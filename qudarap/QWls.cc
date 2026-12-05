@@ -35,12 +35,12 @@ QWls::QWls
 
 **/
 
-
 QWls::~QWls()
 {
     delete tex;
     delete wls;
-    if (dsrc) delete src;
+    if (dsrc)
+        delete src;
 }
 
 QWls::QWls(const NP *wls_icdf, const NP *mat_map, const NP *time_constants, unsigned hd_factor) :

@@ -42,14 +42,14 @@ struct PIP
     static OptixPipelineCompileOptions CreatePipelineOptions(unsigned numPayloadValues, unsigned numAttributeValues );
     static OptixProgramGroupOptions CreateProgramGroupOptions();
 
-    static const char* CreateModule_debugLevel ; 
-    static const char* CreateModule_optLevel ; 
+    static const char* CreateModule_debugLevel;
+    static const char* CreateModule_optLevel;
 
-    static std::string Desc(); 
-    static std::string Desc_ModuleCompileOptions(const OptixModuleCompileOptions& module_compile_options ); 
-    static std::string Desc_PipelineCompileOptions(const OptixPipelineCompileOptions& pipeline_compile_options ); 
+    static std::string Desc();
+    static std::string Desc_ModuleCompileOptions(const OptixModuleCompileOptions& module_compile_options);
+    static std::string Desc_PipelineCompileOptions(const OptixPipelineCompileOptions& pipeline_compile_options);
 
-    static OptixModule CreateModule(OptixDeviceContext context, const char* ptx_path, OptixPipelineCompileOptions& pipeline_compile_options );
+    static OptixModule CreateModule(OptixDeviceContext context, const char* ptx_path, OptixPipelineCompileOptions& pipeline_compile_options);
     void destroyModule(); 
 
 

@@ -1,9 +1,9 @@
 
-#include <limits>
-#include <memory>
 #include "SGpuWorkerLocal.hh"
 #include <array>
 #include <csignal>
+#include <limits>
+#include <memory>
 
 #include "scuda.h"
 #include "squad.h"
@@ -86,23 +86,37 @@ namespace
 {
 stimer* timer()
 {
-    if (!SGpuWorkerLocal::active) return SEvt::TIMER;
+    if (!SGpuWorkerLocal::active)
+        return SEvt::TIMER;
     static thread_local stimer worker;
     return &worker;
 }
 
 NP* run_meta()
 {
-    if (!SGpuWorkerLocal::active) return SEvt::RUN_META;
+    if (!SGpuWorkerLocal::active)
+        return SEvt::RUN_META;
     static thread_local std::unique_ptr<NP> worker(SEvt::Init_RUN_META());
     return worker.get();
 }
-}
+} // namespace
 
-void SEvt::TimerStart(){ timer()->start(); }
-double SEvt::TimerDone(){ return timer()->done() ; }
-uint64_t SEvt::TimerStartCount(){ return timer()->start_count() ; }
-std::string SEvt::TimerDesc(){ return timer()->desc() ; }
+void SEvt::TimerStart()
+{
+    timer()->start();
+}
+double SEvt::TimerDone()
+{
+    return timer()->done();
+}
+uint64_t SEvt::TimerStartCount()
+{
+    return timer()->start_count();
+}
+std::string SEvt::TimerDesc()
+{
+    return timer()->desc();
+}
 
 /**
 SEvt::Init_RUN_META
@@ -1245,12 +1259,12 @@ SEvt* SEvt::Get_ECPU(){ return SEvt::Get(ECPU) ; }
 SEvt* SEvt::Get(int idx)  // static
 {
     assert( idx == 0 || idx == 1 );
-    return SGpuWorkerLocal::get<SEvt>(INSTANCES)[idx] ;
+    return SGpuWorkerLocal::get<SEvt>(INSTANCES)[idx];
 }
 void SEvt::Set(int idx, SEvt* inst) // static
 {
     assert( idx == 0 || idx == 1 );
-    SGpuWorkerLocal::get<SEvt>(INSTANCES)[idx] = inst ;
+    SGpuWorkerLocal::get<SEvt>(INSTANCES)[idx] = inst;
     LOG(LEVEL) << " idx " << idx  << " " << DescINSTANCE()  ;
 }
 
@@ -1580,7 +1594,7 @@ void SEvt::EndOfRun()
 template<typename T>
 void SEvt::SetRunMeta(const char* k, T v )
 {
-    run_meta()->set_meta<T>(k, v );
+    run_meta()->set_meta<T>(k, v);
 }
 
 template void SEvt::SetRunMeta<int>(      const char*, int  );
@@ -1643,8 +1657,9 @@ void SEvt::SaveRunMeta(const char* base)
     const char* dir = RunDir(base);
     // Each GPU has its own run metadata. Preserve the default name for the shared backend.
     const std::string worker_name = SGpuWorkerLocal::active
-        ? "run_gpu" + std::to_string(SEventConfig::DeviceIndex()) + ".npy" : "run.npy";
-    const char* name = worker_name.c_str();
+                                        ? "run_gpu" + std::to_string(SEventConfig::DeviceIndex()) + ".npy"
+                                        : "run.npy";
+    const char*       name = worker_name.c_str();
 
     bool is_save_nothing = IsSaveNothing();
 
@@ -1661,11 +1676,11 @@ void SEvt::SaveRunMeta(const char* base)
 
     if(SAVE_RUNDIR)
     {
-        run_meta()->save(dir, name) ;
+        run_meta()->save(dir, name);
     }
     else
     {
-        run_meta()->save(name) ;
+        run_meta()->save(name);
     }
 }
 

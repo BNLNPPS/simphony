@@ -46,12 +46,12 @@ struct SBT
     HitGroup*     check ;
 
     const CSGFoundry*  foundry ;
-    const CSGPrim* device_prims = nullptr;
+    const CSGPrim*     device_prims = nullptr;
     const SScene*      scene ;
 
-    CUdeviceptr   d_raygen = 0;
-    CUdeviceptr   d_miss = 0;
-    CUdeviceptr   d_hitgroup = 0;
+    CUdeviceptr d_raygen = 0;
+    CUdeviceptr d_miss = 0;
+    CUdeviceptr d_hitgroup = 0;
 
     std::vector<OptixInstance> instances ;
 

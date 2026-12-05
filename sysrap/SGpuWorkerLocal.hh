@@ -10,7 +10,7 @@ struct SYSRAP_API SGpuWorkerLocal
 {
     static thread_local bool active;
 
-    template<class Owner, class T>
+    template <class Owner, class T>
     static T& get(T& process)
     {
         static thread_local T worker{};

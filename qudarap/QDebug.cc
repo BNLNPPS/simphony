@@ -20,9 +20,12 @@
 #include "QU.hh"
 #include "SLOG.hh"
 
-const plog::Severity QDebug::LEVEL = SLOG::EnvLevel("QDebug", "DEBUG") ; 
-const QDebug* QDebug::INSTANCE = nullptr ; 
-const QDebug* QDebug::Get(){ return SGpuWorkerLocal::get<QDebug>(INSTANCE) ; }
+const plog::Severity QDebug::LEVEL = SLOG::EnvLevel("QDebug", "DEBUG");
+const QDebug*        QDebug::INSTANCE = nullptr;
+const QDebug* QDebug::Get()
+{
+    return SGpuWorkerLocal::get<QDebug>(INSTANCE);
+}
 
 /**
 QDebug::MakeInstance
@@ -74,7 +77,6 @@ qdebug* QDebug::MakeInstance()   // static
     return dbg ; 
 }
 
-
 QDebug::~QDebug()
 {
     delete dbg;
@@ -85,7 +87,7 @@ QDebug::QDebug()
     dbg(MakeInstance()),
     d_dbg(QU::UploadArray<qdebug>(dbg, 1, "QDebug::QDebug/d_dbg" ))
 {
-    SGpuWorkerLocal::get<QDebug>(INSTANCE) = this ;
+    SGpuWorkerLocal::get<QDebug>(INSTANCE) = this;
     LOG(LEVEL) << desc() ; 
 }
 

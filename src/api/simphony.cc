@@ -70,7 +70,8 @@ void require_initialized(const Runtime& state)
 Transport& event_transport()
 {
     require_initialized(runtime());
-    if (SGpuWorkerLocal::active) return worker;
+    if (SGpuWorkerLocal::active)
+        return worker;
     return runtime();
 }
 
@@ -82,7 +83,8 @@ void require_gpu(const Transport& state)
 
 void check_cuda(CUresult result, const char* operation)
 {
-    if (result == CUDA_SUCCESS) return;
+    if (result == CUDA_SUCCESS)
+        return;
     const char* detail = nullptr;
     cuGetErrorString(result, &detail);
     throw std::runtime_error(std::string(operation) + ": " + (detail ? detail : "CUDA driver error"));
@@ -172,8 +174,9 @@ void initialize(const G4VPhysicalVolume* world, const GeometryOptions& options)
 
 void initialize_gpu_worker(int cuda_ordinal)
 {
-    if (cuda_ordinal < 0) throw std::invalid_argument("CUDA device ordinal must be non-negative");
-    Runtime& state = runtime();
+    if (cuda_ordinal < 0)
+        throw std::invalid_argument("CUDA device ordinal must be non-negative");
+    Runtime&        state = runtime();
     std::lock_guard lock(state.mutex);
     require_initialized(state);
     if (state.options.gpu != GpuRequirement::Disabled)
@@ -195,20 +198,24 @@ void initialize_gpu_worker(int cuda_ordinal)
         worker.ordinal = cuda_ordinal;
         SGpuWorkerLocal::active = true;
         worker.backend = CSGOptiX::Create(state.foundry);
-        if (!worker.backend) throw std::runtime_error("GPU worker backend creation failed");
+        if (!worker.backend)
+            throw std::runtime_error("GPU worker backend creation failed");
     }
     catch (...)
     {
-        if (SGpuWorkerLocal::active) release_worker(state);
-        else state.worker_devices.erase(cuda_ordinal);
+        if (SGpuWorkerLocal::active)
+            release_worker(state);
+        else
+            state.worker_devices.erase(cuda_ordinal);
         throw;
     }
 }
 
 void shutdown_gpu_worker()
 {
-    if (!SGpuWorkerLocal::active) return;
-    Runtime& state = runtime();
+    if (!SGpuWorkerLocal::active)
+        return;
+    Runtime&        state = runtime();
     std::lock_guard lock(state.mutex);
     release_worker(state);
 }

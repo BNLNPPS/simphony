@@ -142,7 +142,7 @@ void SBT::createRaygen()
 
 void SBT::destroyRaygen()
 {
-    CUDA_CHECK_NOEXCEPT( cudaFree( reinterpret_cast<void*>( d_raygen ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_raygen)));
     delete raygen;
 }
 
@@ -179,7 +179,7 @@ void SBT::createMiss()
 
 void SBT::destroyMiss()
 {
-    CUDA_CHECK_NOEXCEPT( cudaFree( reinterpret_cast<void*>( d_miss ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_miss)));
     delete miss;
 }
 
@@ -347,7 +347,7 @@ void SBT::createGAS(unsigned gas_idx)
         assert(mg);
 
         SOPTIX_MeshGroup* xmg = SOPTIX_MeshGroup::Create( mg ) ;
-        gas = SOPTIX_Accel::Create(properties->context, xmg->bis );
+        gas = SOPTIX_Accel::Create(properties->context, xmg->bis);
         xgas[gas_idx] = xmg ;
     }
     else
@@ -355,7 +355,7 @@ void SBT::createGAS(unsigned gas_idx)
         // analytic geometry
         SCSGPrimSpec ps = foundry->getPrimSpecDevice(gas_idx, device_prims);
         bi = new SOPTIX_BuildInput_CPA(ps) ;
-        gas = SOPTIX_Accel::Create(properties->context, bi );
+        gas = SOPTIX_Accel::Create(properties->context, bi);
         vbis.push_back(bi);
     }
     vgas[gas_idx] = gas ;
@@ -429,7 +429,7 @@ void SBT::createIAS(unsigned ias_idx)
     LOG(LEVEL) << descIAS(inst);
 
     SOPTIX_BuildInput* ia = new SOPTIX_BuildInput_IA(instances) ;
-    SOPTIX_Accel* ias = SOPTIX_Accel::Create(properties->context, ia );
+    SOPTIX_Accel*      ias = SOPTIX_Accel::Create(properties->context, ia);
     vias.push_back(ias);
     vbis.push_back(ia);
 }
@@ -1021,7 +1021,7 @@ void SBT::UploadHitGroup(OptixShaderBindingTable& sbt, CUdeviceptr& d_hitgroup, 
 
 void SBT::destroyHitgroup()
 {
-    CUDA_CHECK_NOEXCEPT( cudaFree( reinterpret_cast<void*>( d_hitgroup ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_hitgroup)));
     delete[] hitgroup;
 }
 
