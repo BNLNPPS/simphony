@@ -326,8 +326,8 @@ if(Geant4_multithreaded_FOUND)
     foreach(source IN ITEMS torch cerenkov scintillation zero)
         set(test_name "Integration.simg4ox_native_multi_gpu.${source}")
         add_test(NAME ${test_name}
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_native_multi_gpu.py
-                    $<TARGET_FILE:simg4ox> $<TARGET_FILE:SEventDeviceConfigTest> ${source})
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_multi_gpu.py
+                    $<TARGET_FILE:simg4ox> ${source} --native)
         set_tests_properties(${test_name} PROPERTIES
             LABELS "integration;multi-gpu" SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 600)
     endforeach()
