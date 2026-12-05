@@ -555,7 +555,7 @@ double QSim::simulate(int eventID, bool reset_)
     int64_t             tot_ph_0;
     try
     {
-        tot_ph_0 = SGenstep::GetGenstepSlices(igs_slice, igs, max_slot);
+        tot_ph_0 = SGenstep::GetGenstepSlices(igs_slice, igs, max_slot, sev->evt->max_genstep);
     }
     catch (const std::length_error&)
     {
@@ -605,7 +605,10 @@ double QSim::simulate(int eventID, bool reset_)
 
         sev->t_PreLaunch = sstamp::Now() ;
 
-        double dt = rc == 0 && cx != nullptr ? cx->simulate_launch() : -1. ;  //SSimulator protocol
+        // Zero-photon gensteps still belong in the gathered event, but OptiX requires a positive launch width.
+        double dt = 0.;
+        if (sl.ph_count)
+            dt = rc == 0 && cx != nullptr ? cx->simulate_launch() : -1.;
 
         sev->t_PostLaunch = sstamp::Now() ;
         sev->t_Launch = dt ;
@@ -742,10 +745,12 @@ void QSim::simulate_final_merge(int64_t tot_ph, cudaStream_t stream)
     bool has_hlm = sev->topfold->has_key(SComp::HITLITEMERGED_);
     bool has_hm  = sev->topfold->has_key(SComp::HITMERGED_);
 
+    // Each launch already selected its hits. A zero window leaves the concatenated array in place.
+    const bool merge = SEventConfig::MergeWindow() > 0.f;
     if( has_hlm )
     {
-        const NP* hlm = sev->topfold->get(SComp::HITLITEMERGED_);
-        NP*       fin = QEvt::FinalMerge<sphotonlite>(hlm, stream);
+        NP* hlm = sev->topfold->get_(SComp::HITLITEMERGED_);
+        NP* fin = merge ? QEvt::FinalMerge<sphotonlite>(hlm, stream) : hlm;
 
         float     hlm_frac = float(hlm->num_items())/float(tot_ph) ;
         float     fin_frac = float(fin->num_items())/float(hlm->num_items()) ;
@@ -768,8 +773,8 @@ void QSim::simulate_final_merge(int64_t tot_ph, cudaStream_t stream)
     }
     if( has_hm )
     {
-        const NP* hm = sev->topfold->get(SComp::HITMERGED_);
-        NP*       fi = QEvt::FinalMerge<sphoton>(hm, stream);
+        NP* hm = sev->topfold->get_(SComp::HITMERGED_);
+        NP* fi = merge ? QEvt::FinalMerge<sphoton>(hm, stream) : hm;
 
         float     hm_frac = float(hm->num_items())/float(tot_ph) ;
         float     fi_frac = float(fi->num_items())/float(hm->num_items()) ;

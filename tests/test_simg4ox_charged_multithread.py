@@ -16,7 +16,7 @@ import numpy as np
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("case", choices=("cerenkov", "scintillation", "zero", "oversized", "worker_failure"))
+    parser.add_argument("case", choices=("cerenkov", "scintillation", "zero", "oversized", "worker_failure", "genstep_slices"))
     parser.add_argument("--dispatch", choices=("direct", "threads"), default="threads")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -27,11 +27,15 @@ def main():
     )
     failure_pattern = {
         "oversized": r"Event \d+ requires a launch larger than any visible GPU",
-        "worker_failure": r"GPU \d+ event \d+: Genstep upload exceeds the event genstep capacity",
+        "worker_failure": r"GPU \d+ event \d+: The launch has zero genstep capacity",
     }.get(args.case)
     baseline = {}
-    for threads in ((2,) if failure_pattern else (2, 4)):
-        output = Path.cwd() / f"{args.case}-t{threads}"
+    configurations = [(2, None)] if failure_pattern else [(2, None), (4, None)]
+    if args.case == "genstep_slices":
+        configurations = [(2, None), (2, 64)]
+    for threads, genstep_limit in configurations:
+        suffix = f"-maxgs{genstep_limit}" if genstep_limit else ""
+        output = Path.cwd() / f"{args.case}-t{threads}{suffix}"
         output.mkdir(exist_ok=True)
         config_dir = output / "config"
         config_dir.mkdir(exist_ok=True)
@@ -43,8 +47,13 @@ def main():
             # every device's launch capacity must fail before the run publishes hits.
             config["event"]["maxslot"] = 1
         if args.case == "worker_failure":
-            # Admit the event, then fail while its GPU worker uploads a multi-genstep slice.
-            config["event"]["max_genstep"] = 1
+            # A charged event fits the slot limit but cannot upload even one genstep.
+            config["event"]["max_genstep"] = 0
+        if args.case == "genstep_slices":
+            # A zero merge window preserves the selected hits across launch boundaries.
+            config["event"].update(mode_merge="Merged", merge_window=0.0)
+        if genstep_limit is not None:
+            config["event"]["max_genstep"] = genstep_limit
         (config_dir / "charged.json").write_text(json.dumps(config))
         macro = output / "run.mac"
         # Repeating a run must reset event-local buffers, GPU ordering, and timing.
@@ -105,6 +114,9 @@ def main():
                 assert all(count == (0, 0, 0, 0) for count in counts), "Zero-work event leaked gensteps"
             else:
                 assert all(count[0] > 0 and count[1] > 0 for count in counts)
+            if args.case == "genstep_slices":
+                assert all(count[0] > 64 for count in counts), "Expected multi-launch events at the smaller limit"
+                assert sum(count[2] for count in counts) > 0, "Expected hits to compare across launch limits"
             # The timing validator checks configured threads and worker IDs. Geant4
             # need not assign an event to every worker in a short, zero-work run.
             hits = np.load(run_output / "s_hits.npy")
@@ -113,7 +125,7 @@ def main():
             if run not in baseline:
                 baseline[run] = counts, hits.view(np.uint32)
             else:
-                assert counts == baseline[run][0], f"Run {run}: counts changed with MT worker count"
+                assert counts == baseline[run][0], f"Run {run}: counts changed between configurations"
                 assert np.array_equal(hits.view(np.uint32), baseline[run][1]), (
                     f"Run {run}: GPU event inputs were mixed"
                 )

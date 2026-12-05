@@ -953,11 +953,6 @@ NP* QEvt::gatherHit() const
     LOG_IF(LEVEL, !has_photon) << " gatherHit called when there is no photon array " ;
     if(!has_photon) return nullptr ;
 
-    assert( evt->photon );
-
-    LOG_IF(fatal, evt->num_photon == 0 ) << " evt->num_photon ZERO " ;
-    assert( evt->num_photon );
-
     evt->num_hit = SU::count_if_sphoton( evt->photon, evt->num_photon, *photon_selector );
     NP* hit = evt->num_hit > 0 ? gatherHit_() : nullptr ;
 
@@ -1003,11 +998,6 @@ NP* QEvt::gatherHitLite() const
 
     LOG_IF(LEVEL, !has_photonlite) << " gatherHitLite called when there is no photonlite array " ;
     if(!has_photonlite) return nullptr ;
-
-    assert( evt->photonlite );
-
-    LOG_IF(fatal, evt->num_photonlite == 0 ) << " evt->num_photonlite ZERO " ;
-    assert( evt->num_photonlite );
 
     evt->num_hitlite = SU::count_if_sphotonlite( evt->photonlite, evt->num_photonlite, *photonlite_selector );
     NP* hitlite = evt->num_hitlite > 0 ? gatherHitLite_() : nullptr ;
@@ -1073,10 +1063,6 @@ NP* QEvt::gatherHitMerged() const
     bool has_photon = hasPhoton();
     LOG_IF(LEVEL, !has_photon) << " gatherHitMerged called when there is no photon array " ;
     if(!has_photon) return nullptr ;
-
-    assert( evt->photon );
-    LOG_IF(fatal, evt->num_photon == 0 ) << " evt->num_photon ZERO " ;
-    assert( evt->num_photon );
 
     cudaStream_t stream = 0 ;
     NP* hitmerged = PerLaunchMerge<sphoton>(evt, stream);
@@ -1204,6 +1190,8 @@ NP* QEvt::PerLaunchMerge(sevent* evt, cudaStream_t stream ) // static
     cudaStreamSynchronize(stream); // blocks until all preceeding operations in stream complete
 
     NP* out = T::zeros( *num_out_ref ); // hitmerged OR hitlitemerged
+    if (*num_out_ref == 0)
+        return out;
 
     SPM::copy_device_to_host_async<T>( (T*)out->bytes(), *d_out_ref, *num_out_ref, stream );
 
@@ -1290,8 +1278,9 @@ NP_future QEvt::FinalMerge_async(const NP* all, cudaStream_t stream ) // static
         SEventConfig::MergeWindow(),
         stream);
 
-    if(d_all) cudaFreeAsync(d_all, stream);
-
+    // With a zero window the result aliases the input and owns its release after download.
+    if (d_all && d_all != merge_result.ptr)
+        cudaFreeAsync(d_all, stream);
 
     //printf("QEvt::FinalMerge_async after wait on merge_result.count %ld \n", merge_result.count);
 
@@ -1299,7 +1288,7 @@ NP_future QEvt::FinalMerge_async(const NP* all, cudaStream_t stream ) // static
 
     NP_future result;
     result.arr = T::zeros( merge_result.count );
-    cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming);
+    QUDA_CHECK(cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming));
 
     if( merge_result.count > 0 && merge_result.ptr )
     {

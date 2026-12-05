@@ -93,7 +93,7 @@ int main(int argc, char** argv)
 
     try
     {
-        SEventConfig::SetMaxGenstep(8);
+        SEventConfig::SetMaxGenstep(1);
         SEventConfig::SetMaxSlot(64);
         SEventConfig::SetMaxPhoton(64);
         G4GDMLParser parser;
@@ -131,6 +131,14 @@ int main(int argc, char** argv)
 
         const auto first = reference(0, 0, 17);
         const auto second = reference(1, 1, 31);
+
+        simphony::initialize_gpu_worker(0);
+        prepare(0);
+        prepare(17);
+        simphony::simulate(0);
+        if (result(0, 0, 17) != first)
+            throw std::runtime_error("A zero-photon genstep slice changed the following launch");
+        simphony::shutdown_gpu_worker();
 
         std::async(std::launch::async, [&] {
             std::latch ready(2);

@@ -103,7 +103,7 @@ class Config
     /// JSON `event.max_bounce`; compiled default `31`. Terminates photons after this many bounces.
     int max_bounce{31};
 
-    /// JSON `event.max_genstep`; compiled default `10000000`. Maximum uploaded genstep count.
+    /// JSON `event.max_genstep`; compiled default `10000000`. Maximum genstep count per simulation launch.
     int max_genstep{10000000};
 
     /// JSON `event.maxslot`; compiled default `0`. Zero selects a VRAM-based launch-slot heuristic.

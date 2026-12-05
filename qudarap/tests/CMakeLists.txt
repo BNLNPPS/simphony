@@ -90,6 +90,8 @@ foreach(SRC ${TEST_SOURCES})
     endif()
 
     if(TGT STREQUAL QEvt_Lifecycle_Test)
+        add_test(NAME ${name}.${TGT}.final_merge_zero_window COMMAND ${TGT} --final-merge 0)
+        add_test(NAME ${name}.${TGT}.final_merge_positive_window COMMAND ${TGT} --final-merge 1)
         add_test(NAME ${name}.${TGT}.slot_capacity COMMAND ${TGT} --slot-capacity)
         add_test(NAME ${name}.${TGT}.simtrace_retry COMMAND ${TGT} --simtrace-retry)
         set_tests_properties(${name}.${TGT}.simtrace_retry PROPERTIES ENVIRONMENT_MODIFICATION "CEGS=unset:")
