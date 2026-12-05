@@ -11,9 +11,9 @@
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
 #include "stexture.h"
 #else
-#include <cuda_runtime.h>
-#include "cudaCheckErrors.h"
 #include "QU.hh"
+#include "QUDA_CHECK.h"
+#include <cuda_runtime.h>
 #endif
 
 #include "QTex.hh"
@@ -37,7 +37,19 @@ QTex<T>::QTex(size_t width_, size_t height_ , const void* src_, char filterMode_
     meta(new quad4),
     d_meta(nullptr)
 {
-    init(); 
+    try
+    {
+        init();
+    }
+    catch (...)
+    {
+        release();
+#if !defined(MOCK_TEXTURE) && !defined(MOCK_CUDA)
+        // A later launch on this thread must not report the error propagated below.
+        cudaGetLastError();
+#endif
+        throw;
+    }
 }
 
 template<typename T>
@@ -68,11 +80,21 @@ bool QTex<T>::getNormalizedCoords() const
 template<typename T>
 QTex<T>::~QTex()
 {
+    release();
+}
+
+template <typename T>
+void QTex<T>::release() noexcept
+{
     delete meta;
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
 #else
-    cudaDestroyTextureObject(texObj);
-    cudaFreeArray(cuArray);
+    if (d_meta)
+        cudaFree(d_meta);
+    if (texObj)
+        cudaDestroyTextureObject(texObj);
+    if (cuArray)
+        cudaFreeArray(cuArray);
 #endif
 }
 
@@ -128,7 +150,10 @@ void QTex<T>::uploadMeta()
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
     d_meta = meta ; 
 #else
-    d_meta = QU::UploadArray<quad4>(meta, 1, "QTex::uploadMeta" );  
+    if (d_meta)
+        QU::copy_host_to_device(d_meta, meta, 1);
+    else
+        d_meta = QU::UploadArray<quad4>(meta, 1, "QTex::uploadMeta");
 #endif
 }
 
@@ -160,8 +185,9 @@ std::string QTex<T>::desc() const
 template<typename T>
 void QTex<T>::createArray()
 {
-    cudaMallocArray(&cuArray, &channelDesc, width, height );
-    cudaCheckErrors("cudaMallocArray");
+    cudaArray_t array = nullptr;
+    QUDA_CHECK(cudaMallocArray(&array, &channelDesc, width, height));
+    cuArray = array;
 }
 
 /**
@@ -214,13 +240,11 @@ void QTex<T>::uploadToArray()
     size_t hOffset = 0 ;
     cudaMemcpyKind kind = cudaMemcpyHostToDevice ;
 
-    size_t spitch = width*sizeof(T);  
-    size_t width_bytes = width*sizeof(T); 
-    size_t height_rows = height ; 
+    size_t spitch = width * sizeof(T);
+    size_t width_bytes = width * sizeof(T);
+    size_t height_rows = height;
 
-    cudaMemcpy2DToArray(dst, wOffset, hOffset, src, spitch, width_bytes, height_rows, kind );
-
-    cudaCheckErrors("cudaMemcpy2DToArray");
+    QUDA_CHECK(cudaMemcpy2DToArray(dst, wOffset, hOffset, src, spitch, width_bytes, height_rows, kind));
 }
 
 
@@ -261,7 +285,9 @@ void QTex<T>::createTextureObject()
     texDesc.normalizedCoords = normalizedCoords ;   // addressing into the texture with floats in range 0:1 when true
 
     // Create texture object
-    cudaCreateTextureObject(&texObj, &resDesc, &texDesc, NULL);
+    cudaTextureObject_t object = 0;
+    QUDA_CHECK(cudaCreateTextureObject(&object, &resDesc, &texDesc, nullptr));
+    texObj = object;
 }
 
 #endif

@@ -1,9 +1,10 @@
 #include "SGpuWorkerLocal.hh"
 
-#include <cuda_runtime.h>
-#include <sstream>
-#include <map>
 #include <csignal>
+#include <cuda_runtime.h>
+#include <map>
+#include <memory>
+#include <sstream>
 
 #include "SBnd.h"
 #include "NP.hh"
@@ -49,7 +50,7 @@ static method used from QBnd::QBnd using the bnd array spec names
 
 qbnd* QBnd::MakeInstance(const QTex<float4>* tex, const std::vector<std::string>& names )
 {
-    qbnd* qb = new qbnd ; 
+    auto qb = std::make_unique<qbnd>();
 
     qb->boundary_tex = tex->texObj ; 
     qb->boundary_meta = tex->d_meta ; 
@@ -64,11 +65,11 @@ qbnd* QBnd::MakeInstance(const QTex<float4>* tex, const std::vector<std::string>
     LOG(LEVEL) << " optical " << ( optical ? optical->desc() : "MISSING" ) ; 
 #endif
 
-    qb->optical = optical ? optical->d_optical : nullptr ; 
+    qb->optical = optical ? optical->d_optical : nullptr;
 
-    assert( qb->optical != nullptr ); 
-    assert( qb->boundary_meta != nullptr ); 
-    return qb ; 
+    assert(qb->optical != nullptr);
+    assert(qb->boundary_meta != nullptr);
+    return qb.release();
 }
 
 
@@ -82,32 +83,39 @@ Narrows the NP array if wide and creates GPU texture
 
 QBnd::~QBnd()
 {
+#if !defined(MOCK_TEXTURE) && !defined(MOCK_CUDA)
+    if (d_qb)
+        cudaFree(d_qb);
+#endif
     delete tex;
     delete qb;
     delete sbn;
     delete src;
 }
 
-QBnd::QBnd(const NP* buf)
-    :
-    dsrc(buf->ebyte == 8 ? buf : nullptr),
-    src(NP::MakeNarrowIfWide(buf)),
-    sbn(new SBnd(src)),
-    tex(MakeBoundaryTex(src)),
-    qb(MakeInstance(tex, buf->names)),
-    d_qb(nullptr)
+QBnd::QBnd(const NP* buf) :
+    QBnd()
 {
-    init(); 
+    // Delegating first lets ~QBnd release each owner if a later upload throws.
+    dsrc = buf->ebyte == 8 ? buf : nullptr;
+    src = NP::MakeNarrowIfWide(buf);
+    sbn = new SBnd(src);
+    tex = MakeBoundaryTex(src);
+    qb = MakeInstance(tex, buf->names);
+    init();
 } 
 
 void QBnd::init()
 {
-    SGpuWorkerLocal::get<QBnd>(INSTANCE) = this;
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
     d_qb = qb ;  
 #else
-    d_qb = QU::UploadArray<qbnd>(qb,1,"QBnd::QBnd/d_qb") ; 
+    if (d_qb)
+        QUDA_CHECK(cudaMemcpy(d_qb, qb, sizeof(*qb), cudaMemcpyHostToDevice));
+    else
+        d_qb = QU::UploadArray<qbnd>(qb, 1, "QBnd::QBnd/d_qb");
 #endif
+    SGpuWorkerLocal::get<QBnd>(INSTANCE) = this;
 }
 
 
@@ -167,10 +175,10 @@ QTex<float4>* QBnd::MakeBoundaryTex(const NP* buf )   // static
     const float* values = buf->cvalues<float>(); 
 
     char filterMode = 'P';
-    //bool normalizedCoords = false ; 
-    bool normalizedCoords = true ; 
+    // bool normalizedCoords = false ;
+    bool normalizedCoords = true;
 
-    QTex<float4>* btex = new QTex<float4>(nx, ny, values, filterMode, normalizedCoords, buf ) ; 
+    auto btex = std::make_unique<QTex<float4>>(nx, ny, values, filterMode, normalizedCoords, buf);
 
     bool buf_has_meta = buf->has_meta() ;
 
@@ -196,14 +204,14 @@ QTex<float4>* QBnd::MakeBoundaryTex(const NP* buf )   // static
         ;
 #endif
 
-    assert( domainX.f.y > domainX.f.x ); 
-    assert( domainX.f.z > 0.f ); 
-    assert( domainX.f.w == domainX.f.y - domainX.f.x ); 
+    assert(domainX.f.y > domainX.f.x);
+    assert(domainX.f.z > 0.f);
+    assert(domainX.f.w == domainX.f.y - domainX.f.x);
 
-    btex->setMetaDomainX(&domainX); 
-    btex->uploadMeta(); 
+    btex->setMetaDomainX(&domainX);
+    btex->uploadMeta();
 
-    return btex ; 
+    return btex.release();
 }
 
 std::string QBnd::desc() const

@@ -15,6 +15,7 @@ set(TEST_SOURCES
    QEvt_Lifecycle_Test.cc
    QSimCreateTest.cc 
    QUTest.cc
+   QTexRecoveryTest.cc
    qbnd_boundary_lookup_test.cc
    QSim_MaterialCarryTest.cc
    QMultiFilmTest.cc

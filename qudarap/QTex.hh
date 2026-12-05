@@ -66,6 +66,8 @@ struct QUDARAP_API QTex
     void createTextureObject(); 
 #endif
 
+  private:
+    void release() noexcept;
 };
 
 
