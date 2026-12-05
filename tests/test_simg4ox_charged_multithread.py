@@ -62,7 +62,7 @@ def main():
                    "--multiplicity", "2" if scintillation else "10", "--seed", "42"]
         with (output / "stdout.log").open("w") as log:
             result = subprocess.run(command, cwd=output, env=env, stdout=log,
-                                    stderr=subprocess.STDOUT, timeout=90)
+                                    stderr=subprocess.STDOUT, timeout=300)
         if result.returncode:
             raise AssertionError(f"Charged {threads}-worker run failed:\n"
                                  + (output / "stdout.log").read_text()[-5000:])

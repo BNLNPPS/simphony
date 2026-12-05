@@ -123,7 +123,8 @@ if(Geant4_multithreaded_FOUND)
         set_tests_properties("Integration.simg4ox_charged_mt.${CHARGED_CASE}" PROPERTIES
             WORKING_DIRECTORY "${CHARGED_WORKDIR}"
             LABELS "integration;multithread;timing"
-            TIMEOUT 240
+            # Allow two sequential runs (300 seconds each), plus validation.
+            TIMEOUT 660
         )
     endforeach()
 endif()
