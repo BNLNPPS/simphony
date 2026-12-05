@@ -42,17 +42,19 @@ struct QUDARAP_API QTex
 
     QTex( size_t width, size_t height, const void* src, char filterMode, bool normalizedCoords, const NP* a   );
 
-    void     setMetaDomainX( const quad* domx ); 
-    void     setMetaDomainY( const quad* domy ); 
-    void     uploadMeta(); 
+    void setMetaDomainX(const quad* domx);
+    void setMetaDomainY(const quad* domy);
+    void uploadMeta();
 
-    void     setHDFactor(unsigned hd_factor_) ; 
-    unsigned getHDFactor() const ; 
+    void setHDFactor(unsigned hd_factor_);
+    unsigned getHDFactor() const;
 
-    char     getFilterMode() const ; 
-    bool     getNormalizedCoords() const ; 
+    char getFilterMode() const;
+    bool getNormalizedCoords() const;
 
-    virtual ~QTex();  
+    virtual ~QTex();
+    QTex(const QTex&) = delete;
+    QTex& operator=(const QTex&) = delete;
 
     void init(); 
     std::string desc() const ; 
@@ -64,6 +66,8 @@ struct QUDARAP_API QTex
     void createTextureObject(); 
 #endif
 
+  private:
+    void release() noexcept;
 };
 
 

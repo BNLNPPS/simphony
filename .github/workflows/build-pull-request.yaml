@@ -242,6 +242,15 @@ jobs:
           docker run --rm --gpus 'device=1' ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} tests/test_wavelength_shifting.sh
           docker run --rm --gpus 'device=1' ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} tests/g4trap_validation.sh
 
+      - name: Verify dispatch on two GPUs
+        if: matrix.target == 'release' && matrix.config.cuda_version == '13.0.3'
+        run: |
+          docker run --rm --gpus '"device=0,1"' ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} bash -ec '
+            "$SIMPHONY_BUILD/sysrap/tests/SEventDeviceConfigTest"
+            ctest --test-dir "$SIMPHONY_BUILD" --output-on-failure --no-tests=error \
+              -R "^(Simphony\.GpuWorkers$|Integration\.simg4ox_native_multi_gpu\.)"
+          '
+
       - name: Build and run external example
         run: |
           docker run --rm --gpus 'device=1' ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }} bash -lc examples/simphox/run.sh

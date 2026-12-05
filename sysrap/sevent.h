@@ -172,6 +172,7 @@ struct sevent
     quad6*   genstep ;    //QEvt::device_alloc_genstep
     int*     seed ;
 
+    sphoton*     input_photon; // Full input records when only compact output is allocated.
     sphoton*     photon ;     //QEvt::device_alloc_photon
     sphoton*     hit ;        //QEvt::gatherHit_ allocates event by event depending on num_hit
     sphoton*     hitmerged ;
@@ -559,6 +560,7 @@ SEVENT_METHOD void sevent::zero()
     hit = nullptr ;
     hitlite = nullptr ;
     hitlitemerged = nullptr ;
+    input_photon = nullptr;
     photon = nullptr ;
     photonlite = nullptr ;
 

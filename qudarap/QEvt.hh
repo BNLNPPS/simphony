@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
+#include <memory>
+
 struct sevent ;
 struct quad4 ;
 struct sphoton ;
@@ -87,8 +90,11 @@ struct QUDARAP_API QEvt : public SCompProvider
     sevent* getDevicePtr() const ;
 
     QEvt();
+    ~QEvt();
+    QEvt(const QEvt&) = delete;
+    QEvt& operator=(const QEvt&) = delete;
 
-private:
+  private:
     void init();
     void init_SEvt();
 
@@ -106,8 +112,10 @@ private:
     const NP*         gs ;
     unsigned long long photon_slot_offset;
 
-    NP*               input_photon ;
-public:
+    std::unique_ptr<NP>                           input_photon;
+    std::unique_ptr<sphoton, decltype(&cudaFree)> d_input_photon{nullptr, cudaFree};
+
+  public:
     int               upload_count ;
 
     /**

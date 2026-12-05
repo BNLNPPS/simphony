@@ -1,4 +1,5 @@
 find_package(Geant4 REQUIRED ui_all vis_all)
+find_package(CUDAToolkit REQUIRED)
 
 add_library(simphony SHARED
     api/simphony.cc
@@ -7,7 +8,7 @@ add_library(simphony SHARED
 )
 add_library(simphony::simphony ALIAS simphony)
 
-target_link_libraries(simphony PUBLIC U4 CSGOptiX)
+target_link_libraries(simphony PUBLIC U4 CSGOptiX PRIVATE ${CMAKE_DL_LIBS})
 target_include_directories(simphony PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/api>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}>
@@ -29,7 +30,7 @@ target_include_directories(simg4ox_gpu_pool PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(simg4ox_gpu_pool PUBLIC SysRap)
 
 # simg4ox supports torch and charged primaries with serial/MT Geant4
-add_executable(simg4ox simg4ox.cpp GpuWorker.cc g4app.h)
+add_executable(simg4ox simg4ox.cpp GpuWorker.cc GpuThreadPool.cc g4app.h)
 target_compile_definitions(simg4ox PRIVATE SIMPHONY_VERSION="${PROJECT_VERSION}")
 
 target_link_libraries(simg4ox simg4ox_gpu_pool SysRap ${Geant4_LIBRARIES} simphony simphony_argparse)

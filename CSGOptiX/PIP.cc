@@ -5,9 +5,10 @@
 #include <fstream>
 #include <cassert>
 
+#include <cstdio>
 #include <optix.h>
-#include <optix_stubs.h>
 #include <optix_stack_size.h>
+#include <optix_stubs.h>
 
 #include <cuda_runtime.h>
 #include "scuda.h"    // roundUp
@@ -17,11 +18,26 @@
 
 #include "OPTIX_CHECK.h"
 
-#include "Ctx.h"
 #include "Binding.h"
 #include "OPT.h"
 #include "PIP.h"
+#include "Properties.h"
 #include "SLOG.hh"
+
+namespace
+{
+// A failed launch can also make the cleanup calls report an error.
+template <class Handle, class Destroy>
+void release(Handle& handle, Destroy destroy) noexcept
+{
+    if (!handle)
+        return;
+    const auto status = destroy(handle);
+    if (status != OPTIX_SUCCESS)
+        std::fprintf(stderr, "OptiX pipeline cleanup failed: %s\n", optixGetErrorString(status));
+    handle = nullptr;
+}
+} // namespace
 
 const plog::Severity PIP::LEVEL = SLOG::EnvLevel("PIP", "DEBUG"); 
 
@@ -114,17 +130,24 @@ PTX read from *ptx_path_* is used to CreateModule
   used in the PTX, see CSGOptiX.cu
 
 **/
-PIP::PIP(const char* ptx_path_, const Properties* properties_ ) 
-    :
+PIP::PIP(const char* ptx_path_, const Properties* properties_) :
     max_trace_depth(MAX_TRACE_DEPTH),
-    num_payload_values(2),     // see trace
-    num_attribute_values(2),   // see __intersection__is
+    num_payload_values(2),   // see trace
+    num_attribute_values(2), // see __intersection__is
     properties(properties_),
-    pipeline_compile_options(CreatePipelineOptions(num_payload_values,num_attribute_values)),
+    pipeline_compile_options(CreatePipelineOptions(num_payload_values, num_attribute_values)),
     program_group_options(CreateProgramGroupOptions()),
-    module(CreateModule(ptx_path_,pipeline_compile_options))
+    module(CreateModule(properties->context, ptx_path_, pipeline_compile_options))
 {
-    init(); 
+    try
+    {
+        init();
+    }
+    catch (...)
+    {
+        destroy();
+        throw;
+    }
 }
 
 
@@ -211,7 +234,7 @@ std::string PIP::Desc_ModuleCompileOptions(const OptixModuleCompileOptions& modu
     return str ; 
 }
 
-OptixModule PIP::CreateModule(const char* ptx_path, OptixPipelineCompileOptions& pipeline_compile_options ) // static 
+OptixModule PIP::CreateModule(OptixDeviceContext context, const char* ptx_path, OptixPipelineCompileOptions& pipeline_compile_options) // static
 {
     std::string ptx ; 
     bool ptx_ok = spath::Read(ptx, ptx_path ); 
@@ -256,23 +279,22 @@ OptixModule PIP::CreateModule(const char* ptx_path, OptixPipelineCompileOptions&
     size_t sizeof_log = 0 ; 
     char log[2048]; // For error reporting from OptiX creation functions
 
-    OPTIX_CHECK_LOG( optixModuleCreate(
-                Ctx::context,
-                &module_compile_options,
-                &pipeline_compile_options,
-                ptx.c_str(),
-                ptx.size(),
-                log,
-                &sizeof_log,
-                &module
-                ) );
+    OPTIX_CHECK_LOG(optixModuleCreate(
+        context,
+        &module_compile_options,
+        &pipeline_compile_options,
+        ptx.c_str(),
+        ptx.size(),
+        log,
+        &sizeof_log,
+        &module));
 
     return module ; 
 }
 
 void PIP::destroyModule()
 {
-    OPTIX_CHECK( optixModuleDestroy( module ) );
+    release(module, optixModuleDestroy);
 }
 
 
@@ -297,19 +319,18 @@ void PIP::createRaygenPG()
     desc.raygen.module            = module;
     desc.raygen.entryFunctionName = DUMMY ? RG_DUMMY : RG ;
 
-    size_t sizeof_log = 0 ; 
-    char log[2048]; 
-    unsigned num_program_groups = 1 ; 
+    size_t   sizeof_log = 0;
+    char     log[2048];
+    unsigned num_program_groups = 1;
 
-    OPTIX_CHECK_LOG( optixProgramGroupCreate(
-                Ctx::context,
-                &desc,
-                num_program_groups,
-                &program_group_options,
-                log,
-                &sizeof_log,
-                &raygen_pg
-                ) );
+    OPTIX_CHECK_LOG(optixProgramGroupCreate(
+        properties->context,
+        &desc,
+        num_program_groups,
+        &program_group_options,
+        log,
+        &sizeof_log,
+        &raygen_pg));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 
@@ -317,7 +338,7 @@ void PIP::createRaygenPG()
 
 void PIP::destroyRaygenPG()
 {
-    OPTIX_CHECK( optixProgramGroupDestroy( raygen_pg ) );
+    release(raygen_pg, optixProgramGroupDestroy);
 }
 
 
@@ -337,19 +358,18 @@ void PIP::createMissPG()
     desc.miss.module            = module;
     desc.miss.entryFunctionName = MS ;
 
-    size_t sizeof_log = 0 ; 
-    char log[2048]; 
-    unsigned num_program_groups = 1 ; 
+    size_t   sizeof_log = 0;
+    char     log[2048];
+    unsigned num_program_groups = 1;
 
-    OPTIX_CHECK_LOG( optixProgramGroupCreate(
-                Ctx::context,
-                &desc,
-                num_program_groups,
-                &program_group_options,
-                log,
-                &sizeof_log,
-                &miss_pg
-                ) );
+    OPTIX_CHECK_LOG(optixProgramGroupCreate(
+        properties->context,
+        &desc,
+        num_program_groups,
+        &program_group_options,
+        log,
+        &sizeof_log,
+        &miss_pg));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 
@@ -357,7 +377,7 @@ void PIP::createMissPG()
 
 void PIP::destroyMissPG()
 {
-    OPTIX_CHECK( optixProgramGroupDestroy( miss_pg ) );
+    release(miss_pg, optixProgramGroupDestroy);
 }
 
 
@@ -386,7 +406,7 @@ void PIP::createHitgroupPG()
     desc_ana.hitgroup.entryFunctionNameAH = nullptr;
 
     OPTIX_CHECK_LOG(optixProgramGroupCreate(
-        Ctx::context,
+        properties->context,
         &desc_ana,
         num_program_groups,
         &program_group_options,
@@ -410,7 +430,7 @@ void PIP::createHitgroupPG()
     desc_tri.hitgroup.entryFunctionNameAH = nullptr;
 
     OPTIX_CHECK_LOG(optixProgramGroupCreate(
-        Ctx::context,
+        properties->context,
         &desc_tri,
         num_program_groups,
         &program_group_options,
@@ -425,8 +445,8 @@ void PIP::createHitgroupPG()
 
 void PIP::destroyHitgroupPG()
 {
-    OPTIX_CHECK( optixProgramGroupDestroy( hitgroup_pg ) );
-    OPTIX_CHECK(optixProgramGroupDestroy(hitgroup_pg_tri));
+    release(hitgroup_pg, optixProgramGroupDestroy);
+    release(hitgroup_pg_tri, optixProgramGroupDestroy);
 }
 
 
@@ -460,19 +480,18 @@ void PIP::linkPipeline(unsigned max_trace_depth)
     OptixPipelineLinkOptions pipeline_link_options = {};
     pipeline_link_options.maxTraceDepth          = max_trace_depth ;
 
-    size_t sizeof_log = 0 ; 
-    char log[2048]; 
+    size_t sizeof_log = 0;
+    char   log[2048];
 
-    OPTIX_CHECK_LOG( optixPipelineCreate(
-                Ctx::context,
-                &pipeline_compile_options,
-                &pipeline_link_options,
-                program_groups,
-                sizeof( program_groups ) / sizeof( program_groups[0] ),
-                log,
-                &sizeof_log,
-                &pipeline
-                ) );
+    OPTIX_CHECK_LOG(optixPipelineCreate(
+        properties->context,
+        &pipeline_compile_options,
+        &pipeline_link_options,
+        program_groups,
+        sizeof(program_groups) / sizeof(program_groups[0]),
+        log,
+        &sizeof_log,
+        &pipeline));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 
@@ -480,7 +499,7 @@ void PIP::linkPipeline(unsigned max_trace_depth)
 
 void PIP::destroyPipeline()
 {
-    OPTIX_CHECK( optixPipelineDestroy( pipeline ) );
+    release(pipeline, optixPipelineDestroy);
 }
 
 

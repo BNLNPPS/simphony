@@ -51,6 +51,39 @@ set_tests_properties(Simphony.Api.failed_initialization PROPERTIES
     TIMEOUT 120
 )
 
+add_executable(GpuWorkerTest GpuWorkerTest.cc)
+target_link_libraries(GpuWorkerTest PRIVATE simphony::simphony Geant4::G4gdml)
+set(GPU_WORKER_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/gpu_workers")
+file(MAKE_DIRECTORY "${GPU_WORKER_TEST_DIR}/thread_exit")
+add_test(NAME Simphony.GpuWorkers COMMAND GpuWorkerTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml")
+add_test(NAME Simphony.GpuWorkerThreadExit COMMAND GpuWorkerTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml" --thread-exit)
+set_tests_properties(Simphony.GpuWorkers Simphony.GpuWorkerThreadExit PROPERTIES
+    ENVIRONMENT "SIMPHONY_PTX_DIR=${PROJECT_BINARY_DIR}/ptx"
+    LABELS "api;gpu"
+    SKIP_RETURN_CODE 77
+    TIMEOUT 120
+)
+
+set_tests_properties(Simphony.GpuWorkers PROPERTIES WORKING_DIRECTORY "${GPU_WORKER_TEST_DIR}")
+set_tests_properties(Simphony.GpuWorkerThreadExit PROPERTIES WORKING_DIRECTORY "${GPU_WORKER_TEST_DIR}/thread_exit")
+
+# Exercise geometry conversion while the dynamic loader cannot find the CUDA driver.
+include(CheckCXXSymbolExists)
+check_cxx_symbol_exists(LAV_CURRENT "link.h" SIMPHONY_HAVE_LD_AUDIT)
+if(SIMPHONY_HAVE_LD_AUDIT)
+    add_library(HideCudaDriver MODULE HideCudaDriver.cc)
+    add_test(NAME Simphony.Api.driverless
+        COMMAND SimphonyApiTest
+                "${PROJECT_SOURCE_DIR}/tests/geom/raindrop.gdml"
+                "${SIMPHONY_API_TEST_WORKDIR}/driverless_geometry")
+    set_tests_properties(Simphony.Api.driverless PROPERTIES
+        # The audit namespace and the Geant4 libraries both require static TLS.
+        ENVIRONMENT "LD_AUDIT=$<TARGET_FILE:HideCudaDriver>;GLIBC_TUNABLES=glibc.rtld.optional_static_tls=1048576"
+        WORKING_DIRECTORY "${SIMPHONY_API_TEST_WORKDIR}"
+        LABELS "api"
+        TIMEOUT 120)
+endif()
+
 foreach(FRONTEND IN ITEMS GPUCerenkov GPURaytrace)
     foreach(OUTPUT_MODE IN ITEMS normal output_failure)
         set(TEST_NAME "Integration.${FRONTEND}.repeated_runs.${OUTPUT_MODE}")
@@ -111,20 +144,26 @@ add_simg4ox_integration_test(zero_genstep_profile)
 add_simg4ox_integration_test(particle_stacking_rejected)
 
 if(Geant4_multithreaded_FOUND)
-    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero)
-        set(CHARGED_WORKDIR "${CMAKE_CURRENT_BINARY_DIR}/simg4ox_charged_mt/${CHARGED_CASE}")
+    function(add_charged_mt_test SUITE CHARGED_CASE DISPATCH)
+        set(CHARGED_WORKDIR "${CMAKE_CURRENT_BINARY_DIR}/${SUITE}/${CHARGED_CASE}")
         file(MAKE_DIRECTORY "${CHARGED_WORKDIR}")
         add_test(
-            NAME "Integration.simg4ox_charged_mt.${CHARGED_CASE}"
+            NAME "Integration.${SUITE}.${CHARGED_CASE}"
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_charged_multithread.py
-                    $<TARGET_FILE:simg4ox> "${CHARGED_CASE}"
+                    $<TARGET_FILE:simg4ox> "${CHARGED_CASE}" --dispatch "${DISPATCH}"
         )
-        set_tests_properties("Integration.simg4ox_charged_mt.${CHARGED_CASE}" PROPERTIES
+        set_tests_properties("Integration.${SUITE}.${CHARGED_CASE}" PROPERTIES
             WORKING_DIRECTORY "${CHARGED_WORKDIR}"
             LABELS "integration;multithread;timing"
             TIMEOUT 240
         )
+    endfunction()
+    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero)
+        add_charged_mt_test(simg4ox_charged_mt "${CHARGED_CASE}" direct)
+    endforeach()
+    foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero oversized worker_failure genstep_slices)
+        add_charged_mt_test(simg4ox_charged_threads "${CHARGED_CASE}" threads)
     endforeach()
 endif()
 
@@ -272,9 +311,26 @@ function(add_simg4ox_worker_timing_test TEST_NAME THREAD_COUNT)
     )
 endfunction()
 
+function(add_simg4ox_compact_hits_test threads)
+    set(name "Integration.simg4ox_compact_hits.${threads}")
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_compact_hits.py $<TARGET_FILE:simg4ox> ${threads})
+    set_tests_properties(${name} PROPERTIES LABELS "integration;gpu" TIMEOUT 300)
+endfunction()
+
+add_simg4ox_compact_hits_test(1)
 add_simg4ox_worker_timing_test(Integration.simg4ox_serial_control 1)
 if(Geant4_multithreaded_FOUND)
+    add_simg4ox_compact_hits_test(2)
     add_simg4ox_worker_timing_test(Integration.simg4ox_multithread 2)
+    foreach(source IN ITEMS torch cerenkov scintillation zero)
+        set(test_name "Integration.simg4ox_native_multi_gpu.${source}")
+        add_test(NAME ${test_name}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_native_multi_gpu.py
+                    $<TARGET_FILE:simg4ox> $<TARGET_FILE:SEventDeviceConfigTest> ${source})
+        set_tests_properties(${test_name} PROPERTIES
+            LABELS "integration;multi-gpu" SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 600)
+    endforeach()
 endif()
 
 add_executable(GpuWorkerProtocolTest GpuWorkerProtocolTest.cc)

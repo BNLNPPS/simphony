@@ -2452,7 +2452,10 @@ inline QSIM_METHOD void qsim::generate_photon(sphoton& p, RNG& rng, const quad6&
                 scint->generate(p, rng, gs, photon_id, genstep_id);
             break;
 
-        case OpticksGenstep_INPUT_PHOTON:    { p = evt->photon[photon_id] ; p.set_flag(TORCH) ; }        ; break ;
+        case OpticksGenstep_INPUT_PHOTON:
+            p = (evt->photon ? evt->photon : evt->input_photon)[photon_id];
+            p.set_flag(TORCH);
+            break;
         default:                             generate_photon_dummy(  p, rng, gs, photon_id, genstep_id)  ; break ;
     }
     p.set_index(photon_id) ;

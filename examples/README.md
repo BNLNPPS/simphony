@@ -37,10 +37,12 @@ the runtime; different inputs are rejected.
 
 After preparing gensteps in `SEvt`, call `simphony::simulate(event_id, false)`,
 retrieve results, and call `simphony::reset(event_id)` before the next launch.
-Async applications must serialize the entire genstep / launch / result / reset
-sequence because `SEvt` is process-wide. The `MC_Truth`, `async_gpu_launch`,
-and `async_gpu_std` directories show standalone builds against the installed
-package. Low-level event access still uses the installed SysRap headers.
+Applications sharing the default GPU transport must serialize that sequence.
+Applications using dedicated GPU threads can initialize the geometry with
+`GpuRequirement::Disabled`, call `initialize_gpu_worker(ordinal)` on each GPU
+thread, and call `shutdown_gpu_worker()` on that thread when done. The
+`MC_Truth`, `async_gpu_launch`, and `async_gpu_std` directories show standalone
+builds against the installed package.
 
 The DD4hep plugins use the same runtime. Build them in-tree when DD4hep is
 available or configure `dd4hepplugins/` against the installed package. The
@@ -78,9 +80,9 @@ torch configuration. `simg4ox` runs both G4 and GPU tracking for
 validation, while `GPUPhotonSourceMinimal` keeps only the GPU path.
 `GPUPhotonFileSource` reads user-defined photons from a text file.
 
-For `simg4ox`, multithreading applies to Geant4 CPU tracking. Its process-wide
-Opticks event context is protected by serializing GPU launches in event-ID
-order.
+With `simg4ox --gpu-dispatch threads --threads N` and N greater than one, each Geant4 worker submits
+its complete optical payload at the event boundary. An available GPU thread
+handles transport and retrieves the hits.
 
 ### Example 1: simphox (External build smoke test)
 
@@ -180,8 +182,8 @@ The same executable supports serial and multi-threaded Geant4 runs:
 # Serial Geant4 (default)
 simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_5evt.mac -s 42
 
-# Geant4 MT with four CPU workers
-simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_mt.mac -s 42 --threads 4
+# Geant4 MT with four CPU workers and one thread per visible GPU
+simg4ox -g tests/geom/opticks_raindrop.gdml -c dev -m tests/run_mt.mac -s 42 --threads 4 --gpu-dispatch threads
 ```
 
 The thread count is a command-line option because the executable must select
@@ -189,12 +191,10 @@ the serial or MT run-manager type before Geant4 reads a macro. The example
 `tests/run_mt.mac` contains the remaining run initialization and event-count
 commands.
 
-In MT mode, Geant4 actions and sensitive detectors are worker-local and the
-run-wide results are merged in event-ID order. Opticks currently exposes one
-process-wide GPU event context, so GPU launches are serialized in that same
-order while Geant4 CPU tracking remains multi-threaded. Full CPU-side Opticks
-photon-history recording remains available in serial mode; both modes write
-the run-wide hit arrays below.
+In MT mode, Geant4 actions and sensitive detectors are worker-local. With
+`--gpu-dispatch threads`, GPU threads process events independently and the run action merges hits in event-ID
+order. Set `CUDA_VISIBLE_DEVICES=0,1` before launching to select two cards.
+Serial mode also supports full CPU-side photon-history recording.
 
 **Output:**
 
