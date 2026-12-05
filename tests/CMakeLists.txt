@@ -2,6 +2,10 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(Geant4 REQUIRED OPTIONAL_COMPONENTS multithreaded)
 find_program(BASH_EXECUTABLE bash REQUIRED)
 
+add_test(NAME Simphony.MakeClean
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_make_clean.py)
+set_tests_properties(Simphony.MakeClean PROPERTIES LABELS "unit" TIMEOUT 30)
+
 add_test(
     NAME Simphony.EventTimingValidator
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_timing_check.py

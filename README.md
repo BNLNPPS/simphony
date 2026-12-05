@@ -39,9 +39,14 @@ Both default to `build/`. For another location, pass its physical directory,
 for example `make clean BUILD_DIR="/scratch/my build"`. Run `make` for help.
 
 Cleanup checks that the CMake cache belongs to this checkout and build location.
-If the build directory itself is a symlink, pass its target. A missing directory
-is a no-op. For a directory without a cache, `clean` skips it and `distclean`
-removes it only if it is empty.
+If the build directory itself is a symlink, pass its target. Both targets skip
+a missing build directory. For a directory without a cache, `clean` skips it
+and `distclean` removes it only if it is empty.
+
+Both targets also remove `*.egg-info` files and directories, `__pycache__`
+directories, and loose `.pyc` and `.pyo` files from the source tree, even before
+CMake is configured. This step skips `.venv`, other Python virtual environments,
+Git metadata, nested Git checkouts, and CMake build directories.
 
 You can edit and build without a GPU. Running Simphony and its GPU-backed tests
 requires a CUDA-capable NVIDIA GPU.
