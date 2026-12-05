@@ -5,7 +5,8 @@
  * A pair of simultaneous launches must reproduce each device's single-worker
  * reference photons byte for byte. GPU 0 retains its event while GPU 1 shuts
  * down and reattaches on the same thread, then launches again after GPU 1 exits.
- * CTest skips this case when fewer than two CUDA devices are visible.
+ * The separate thread-exit case checks that a retained event and its device
+ * are released when the owning thread returns without calling shutdown.
  */
 #include <cstring>
 #include <future>
@@ -13,6 +14,7 @@
 #include <latch>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "G4GDMLParser.hh"
@@ -79,11 +81,12 @@ void concurrent_launch(int ordinal, int event, int count, std::latch& ready)
 
 int main(int argc, char** argv)
 {
-    if (argc != 2)
+    const bool test_thread_exit = argc == 3 && std::string_view(argv[2]) == "--thread-exit";
+    if (argc != 2 && !test_thread_exit)
         return 1;
     int        devices = 0;
     const auto status = cudaGetDeviceCount(&devices);
-    if (status == cudaErrorNoDevice || status == cudaErrorInsufficientDriver || (status == cudaSuccess && devices < 2))
+    if (status == cudaErrorNoDevice || status == cudaErrorInsufficientDriver || (status == cudaSuccess && devices < (test_thread_exit ? 1 : 2)))
         return 77;
     if (status != cudaSuccess)
         return 1;
@@ -96,6 +99,35 @@ int main(int argc, char** argv)
         G4GDMLParser parser;
         parser.Read(argv[1], false);
         simphony::initialize(parser.GetWorldVolume(), {.gpu = simphony::GpuRequirement::Disabled});
+
+        if (test_thread_exit)
+        {
+            struct EndWorker
+            {
+            };
+            for (bool unwind : {false, true})
+            {
+                try
+                {
+                    std::async(std::launch::async, [unwind] {
+                        simphony::initialize_gpu_worker(0);
+                        prepare(17);
+                        simphony::simulate(0);
+                        if (unwind)
+                            throw EndWorker{};
+                    }).get();
+                }
+                catch (const EndWorker&)
+                {
+                }
+
+                // A new owner can use the same device after either thread exit.
+                reference(0, 0, 17);
+            }
+            if (simphony::has_gpu())
+                throw std::runtime_error("GPU remained attached after explicit shutdown");
+            return 0;
+        }
 
         const auto first = reference(0, 0, 17);
         const auto second = reference(1, 1, 31);

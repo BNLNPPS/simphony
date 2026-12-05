@@ -1,7 +1,9 @@
 #include "simphony.h"
 
 #include <atomic>
-#include <cuda.h>
+#include <cudaTypedefs.h>
+#include <dlfcn.h>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -81,31 +83,95 @@ void require_gpu(const Transport& state)
         throw std::logic_error("simphony has no GPU backend");
 }
 
+// Geometry-only clients can run without an installed NVIDIA driver. Resolve
+// the worker's driver functions only on first attachment, using the same
+// published three-argument cuCtxCreate_v2 ABI across CUDA toolkit versions.
+template <typename Function>
+Function driver_function(void* library, const char* name)
+{
+    void* address = dlsym(library, name);
+    if (!address)
+        throw std::runtime_error(dlerror());
+    return reinterpret_cast<Function>(address);
+}
+
+struct CudaDriver
+{
+    struct Close
+    {
+        void operator()(void* library) const
+        {
+            dlclose(library);
+        }
+    };
+
+    CudaDriver()
+    {
+        if (!library)
+            throw std::runtime_error(dlerror());
+        init = driver_function<decltype(init)>(library.get(), "cuInit");
+        device_get = driver_function<decltype(device_get)>(library.get(), "cuDeviceGet");
+        context_create = driver_function<decltype(context_create)>(library.get(), "cuCtxCreate_v2");
+        context_destroy = driver_function<decltype(context_destroy)>(library.get(), "cuCtxDestroy_v2");
+        error_string = driver_function<decltype(error_string)>(library.get(), "cuGetErrorString");
+    }
+
+    std::unique_ptr<void, Close> library{dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL)};
+    PFN_cuInit_v2000             init;
+    PFN_cuDeviceGet_v2000        device_get;
+    PFN_cuCtxCreate_v3020        context_create;
+    PFN_cuCtxDestroy_v4000       context_destroy;
+    PFN_cuGetErrorString_v6000   error_string;
+};
+
+const CudaDriver& driver()
+{
+    static const CudaDriver instance;
+    return instance;
+}
+
 void check_cuda(CUresult result, const char* operation)
 {
     if (result == CUDA_SUCCESS)
         return;
     const char* detail = nullptr;
-    cuGetErrorString(result, &detail);
+    driver().error_string(result, &detail);
     throw std::runtime_error(std::string(operation) + ": " + (detail ? detail : "CUDA driver error"));
 }
 
 // Called on the owning thread while its private CUDA context is current.
-void release_worker(Runtime& state)
+CUresult release_worker(Runtime& state)
 {
     delete worker.backend;
     worker.backend = nullptr;
     QSim::ReleaseWorkerComponents();
     delete SEvt::Get_EGPU();
     SEvt::Set(SEvt::EGPU, nullptr);
-    const CUresult result = cuCtxDestroy(worker.context);
+    const CUresult result = driver().context_destroy(worker.context);
     state.worker_devices.erase(worker.ordinal);
     worker.context = nullptr;
     worker.ordinal = -1;
     worker.pending_event.reset();
     SGpuWorkerLocal::active = false;
-    check_cuda(result, "cuCtxDestroy");
+    return result;
 }
+
+CUresult release_current_worker()
+{
+    if (!SGpuWorkerLocal::active)
+        return CUDA_SUCCESS;
+    Runtime&        state = runtime();
+    std::lock_guard lock(state.mutex);
+    return release_worker(state);
+}
+
+struct WorkerCleanup
+{
+    ~WorkerCleanup()
+    {
+        release_current_worker();
+    }
+};
 } // namespace
 
 namespace simphony
@@ -185,21 +251,21 @@ void initialize_gpu_worker(int cuda_ordinal)
         throw std::logic_error("GPU worker thread or CUDA device already in use");
 
     CUdevice device;
-    check_cuda(cuInit(0), "cuInit");
-    check_cuda(cuDeviceGet(&device, cuda_ordinal), "cuDeviceGet");
+    check_cuda(driver().init(0), "cuInit");
+    check_cuda(driver().device_get(&device, cuda_ordinal), "cuDeviceGet");
     state.worker_devices.insert(cuda_ordinal);
     try
     {
-#if CUDA_VERSION >= 13000
-        check_cuda(cuCtxCreate(&worker.context, nullptr, 0, device), "cuCtxCreate");
-#else
-        check_cuda(cuCtxCreate(&worker.context, 0, device), "cuCtxCreate");
-#endif
+        check_cuda(driver().context_create(&worker.context, 0, device), "cuCtxCreate");
         worker.ordinal = cuda_ordinal;
         SGpuWorkerLocal::active = true;
         worker.backend = CSGOptiX::Create(state.foundry);
         if (!worker.backend)
             throw std::runtime_error("GPU worker backend creation failed");
+
+        // Register after backend construction so cleanup runs before the
+        // thread-local component registry and allocation tracker are destroyed.
+        static thread_local WorkerCleanup cleanup;
     }
     catch (...)
     {
@@ -213,11 +279,7 @@ void initialize_gpu_worker(int cuda_ordinal)
 
 void shutdown_gpu_worker()
 {
-    if (!SGpuWorkerLocal::active)
-        return;
-    Runtime&        state = runtime();
-    std::lock_guard lock(state.mutex);
-    release_worker(state);
+    check_cuda(release_current_worker(), "cuCtxDestroy");
 }
 
 bool is_initialized() noexcept

@@ -8,7 +8,7 @@ add_library(simphony SHARED
 )
 add_library(simphony::simphony ALIAS simphony)
 
-target_link_libraries(simphony PUBLIC U4 CSGOptiX PRIVATE CUDA::cuda_driver)
+target_link_libraries(simphony PUBLIC U4 CSGOptiX PRIVATE ${CMAKE_DL_LIBS})
 target_include_directories(simphony PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/api>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/${PROJECT_NAME}>

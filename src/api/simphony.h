@@ -71,6 +71,8 @@ void initialize(
  * Attaches a dedicated GPU transport to the calling thread after geometry-only
  * initialization. The ordinal indexes the devices visible to CUDA. Each device
  * can serve one worker. Submit, retrieve and reset its events on this thread.
+ * Returning from the thread releases its transport, any retained event and the
+ * device reservation. Call shutdown_gpu_worker() to release them earlier.
  */
 void initialize_gpu_worker(int cuda_ordinal);
 

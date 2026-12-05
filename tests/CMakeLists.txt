@@ -54,15 +54,35 @@ set_tests_properties(Simphony.Api.failed_initialization PROPERTIES
 add_executable(GpuWorkerTest GpuWorkerTest.cc)
 target_link_libraries(GpuWorkerTest PRIVATE simphony::simphony Geant4::G4gdml)
 set(GPU_WORKER_TEST_DIR "${CMAKE_CURRENT_BINARY_DIR}/gpu_workers")
-file(MAKE_DIRECTORY "${GPU_WORKER_TEST_DIR}")
+file(MAKE_DIRECTORY "${GPU_WORKER_TEST_DIR}/thread_exit")
 add_test(NAME Simphony.GpuWorkers COMMAND GpuWorkerTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml")
-set_tests_properties(Simphony.GpuWorkers PROPERTIES
-    WORKING_DIRECTORY "${GPU_WORKER_TEST_DIR}"
+add_test(NAME Simphony.GpuWorkerThreadExit COMMAND GpuWorkerTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml" --thread-exit)
+set_tests_properties(Simphony.GpuWorkers Simphony.GpuWorkerThreadExit PROPERTIES
     ENVIRONMENT "SIMPHONY_PTX_DIR=${PROJECT_BINARY_DIR}/ptx"
     LABELS "api;gpu"
     SKIP_RETURN_CODE 77
     TIMEOUT 120
 )
+
+set_tests_properties(Simphony.GpuWorkers PROPERTIES WORKING_DIRECTORY "${GPU_WORKER_TEST_DIR}")
+set_tests_properties(Simphony.GpuWorkerThreadExit PROPERTIES WORKING_DIRECTORY "${GPU_WORKER_TEST_DIR}/thread_exit")
+
+# Exercise geometry conversion while the dynamic loader cannot find the CUDA driver.
+include(CheckCXXSymbolExists)
+check_cxx_symbol_exists(LAV_CURRENT "link.h" SIMPHONY_HAVE_LD_AUDIT)
+if(SIMPHONY_HAVE_LD_AUDIT)
+    add_library(HideCudaDriver MODULE HideCudaDriver.cc)
+    add_test(NAME Simphony.Api.driverless
+        COMMAND SimphonyApiTest
+                "${PROJECT_SOURCE_DIR}/tests/geom/raindrop.gdml"
+                "${SIMPHONY_API_TEST_WORKDIR}/driverless_geometry")
+    set_tests_properties(Simphony.Api.driverless PROPERTIES
+        # The audit namespace and the Geant4 libraries both require static TLS.
+        ENVIRONMENT "LD_AUDIT=$<TARGET_FILE:HideCudaDriver>;GLIBC_TUNABLES=glibc.rtld.optional_static_tls=1048576"
+        WORKING_DIRECTORY "${SIMPHONY_API_TEST_WORKDIR}"
+        LABELS "api"
+        TIMEOUT 120)
+endif()
 
 foreach(FRONTEND IN ITEMS GPUCerenkov GPURaytrace)
     foreach(OUTPUT_MODE IN ITEMS normal output_failure)
