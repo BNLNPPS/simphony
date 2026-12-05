@@ -98,6 +98,13 @@ static void CheckFinalMerge(float window)
     QUDA_CHECK(cudaMemcpyAsync(input->bytes(), device, bytes, cudaMemcpyDeviceToHost, stream));
 
     const std::unique_ptr<NP> output(QEvt::FinalMerge<T>(input.get(), stream));
+    const std::unique_ptr<NP> empty(T::zeros(0));
+    const NP_future           empty_merge = QEvt::FinalMerge_async<T>(empty.get(), stream);
+    const std::unique_ptr<NP> empty_output(empty_merge.arr);
+    QUDA_CHECK(cudaEventSynchronize(empty_merge.ready));
+    QUDA_CHECK(cudaEventDestroy(empty_merge.ready));
+    if (!empty_output || empty_output->shape != empty->shape || !empty_output->data.empty())
+        throw std::runtime_error("An empty merge must return an empty array in the input hit layout");
     QUDA_CHECK(cudaGetLastError());
     QUDA_CHECK(cudaHostUnregister(input->bytes()));
     QUDA_CHECK(cudaFree(device));

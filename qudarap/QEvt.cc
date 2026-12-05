@@ -1258,62 +1258,49 @@ QEvt::FinalMerge_async
 template<typename T>
 NP_future QEvt::FinalMerge_async(const NP* all, cudaStream_t stream ) // static
 {
-    size_t num_all = all->num_items();
-
-    // 1. alloc and upload concatenation of the per-launch merged hits
-
-    T* d_all = nullptr;
-    if(num_all > 0)
+    const size_t num_all = all->num_items();
+    T*           input = nullptr;
+    T*           hits = nullptr;
+    size_t       count = 0;
+    NP_future    result;
+    try
     {
-        cudaMallocAsync(&d_all, num_all * sizeof(T), stream);
-        cudaMemcpyAsync(d_all, (T*)all->bytes(), num_all * sizeof(T), cudaMemcpyHostToDevice, stream);
+        if (num_all)
+        {
+            QUDA_CHECK(cudaMallocAsync(&input, num_all * sizeof(T), stream));
+            QUDA_CHECK(cudaMemcpyAsync(input, all->bytes(), num_all * sizeof(T), cudaMemcpyHostToDevice, stream));
+        }
+        SPM::merge_partial_select(input, num_all, &hits, &count, SPM::ALREADY_HITMASK_SELECTED, SEventConfig::MergeWindow(), stream);
+        if (input && input != hits)
+            QUDA_CHECK(cudaFreeAsync(input, stream));
+        input = nullptr; // A zero-window merge transfers the input allocation to hits.
+        result.arr = T::zeros(count);
+        if (hits)
+        {
+            QUDA_CHECK(cudaMemcpyAsync(result.arr->bytes(), hits, count * sizeof(T), cudaMemcpyDeviceToHost, stream));
+            QUDA_CHECK(cudaFreeAsync(hits, stream));
+            hits = nullptr;
+        }
+        QUDA_CHECK(cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming));
+        QUDA_CHECK(cudaEventRecord(result.ready, stream));
+        return result;
     }
-
-    // 2. invoke final merge
-
-    SPM_future<T> merge_result = SPM::merge_partial_select_async<T>(
-        d_all ? d_all : nullptr,
-        num_all,
-        SPM::ALREADY_HITMASK_SELECTED,
-        SEventConfig::MergeWindow(),
-        stream);
-
-    // With a zero window the result aliases the input and owns its release after download.
-    if (d_all && d_all != merge_result.ptr)
-        cudaFreeAsync(d_all, stream);
-
-    //printf("QEvt::FinalMerge_async after wait on merge_result.count %ld \n", merge_result.count);
-
-    // 4. use merge result to host alloc and download
-
-    NP_future result;
-    result.arr = T::zeros( merge_result.count );
-    QUDA_CHECK(cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming));
-
-    if( merge_result.count > 0 && merge_result.ptr )
+    catch (...)
     {
-        // normal path : work to do
-        cudaStreamWaitEvent(stream, merge_result.ready, 0);
-
-        SPM::copy_device_to_host_async<T>((T*)result.arr->bytes(), merge_result.ptr, merge_result.count, stream);
-
-        cudaFreeAsync(merge_result.ptr, stream);
-
-        cudaEventRecord(result.ready, stream);
+        if (input)
+            cudaFreeAsync(input, stream);
+        if (hits && hits != input)
+            cudaFreeAsync(hits, stream);
+        if (result.ready)
+            cudaEventDestroy(result.ready);
+        cudaStreamSynchronize(stream); // Finish any pending copy before the host arrays can be released.
+        delete result.arr;
+        throw;
     }
-    else
-    {
-        cudaEventRecord(result.ready, stream);
-    }
-
-    if (merge_result.ready) cudaEventDestroy(merge_result.ready);
-
-    return result ;
 }
-// sed -n '/^NP_future QEvt::FinalMerge_async/,/^}/p' ~/o/qudarap/QEvt.cc | pbcopy
 
-
-
+template NP_future QEvt::FinalMerge_async<sphoton>(const NP* all, cudaStream_t stream);
+template NP_future QEvt::FinalMerge_async<sphotonlite>(const NP* all, cudaStream_t stream);
 
 /**
 QEvt::getMeta
@@ -1361,36 +1348,22 @@ Gather downloads from device, get accesses from host
 
 NP* QEvt::gatherComponent_(unsigned cmp) const
 {
+    if (cmp == SCOMP_INPHOTON)
+        return input_photon ? input_photon->copy() : nullptr;
+
     NP* a = nullptr ;
     switch(cmp)
     {
-    case SCOMP_INPHOTON:
-        a = input_photon ? input_photon->copy() : nullptr;
-        break;
-    case SCOMP_PHOTON:
-        a = gatherPhoton();
-        break;
-    case SCOMP_PHOTONLITE:
-        a = gatherPhotonLite();
-        break;
-    case SCOMP_HIT:
-        a = gatherHit();
-        break;
-    case SCOMP_HITLITE:
-        a = gatherHitLite();
-        break;
-    case SCOMP_HITLITEMERGED:
-        a = gatherHitLiteMerged();
-        break;
-    case SCOMP_HITMERGED:
-        a = gatherHitMerged();
-        break;
-    case SCOMP_RECORD:
-        a = gatherRecord();
-        break;
-    case SCOMP_GENSTEP:
-        a = gatherGenstepFromDevice();
-        break;
+        case SCOMP_PHOTON:        a = gatherPhoton()            ; break ;
+        case SCOMP_PHOTONLITE:    a = gatherPhotonLite()        ; break ;
+        case SCOMP_HIT:           a = gatherHit()               ; break ;
+        case SCOMP_HITLITE:       a = gatherHitLite()           ; break ;
+        case SCOMP_HITLITEMERGED: a = gatherHitLiteMerged()     ; break ;
+        case SCOMP_HITMERGED:     a = gatherHitMerged()         ; break ;
+        case SCOMP_RECORD:        a = gatherRecord();             break;
+        case SCOMP_GENSTEP:
+            a = gatherGenstepFromDevice();
+            break;
 #ifndef PRODUCTION
         case SCOMP_DOMAIN:    a = gatherDomain()      ; break ;
         case SCOMP_REC:       a = gatherRec()      ; break ;
