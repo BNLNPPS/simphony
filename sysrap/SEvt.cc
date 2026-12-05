@@ -314,6 +314,7 @@ void SEvt::init()
 
 SEvt::~SEvt()
 {
+    delete input_photon_transformed;
     delete photon_selector;
     delete photonlite_selector;
     delete evt;
@@ -547,8 +548,11 @@ NP* SEvt::LoadInputPhoton_record(const char* spec)
 
     const char* fold = spath::Dirname(path);
 
-    SRecord* sr = SRecord::Load(fold, slice );
-    NP* a = is_simtrace ? sr->getSimtraceAtTime(iprt) : sr->getPhotonAtTime(iprt) ;
+    std::unique_ptr<NP> source(SRecord::LoadArray(fold, slice));
+    if (!source)
+        throw std::runtime_error(std::string("Could not load photon records from ") + path);
+    SRecord record(source.get());
+    NP*     a = is_simtrace ? record.getSimtraceAtTime(iprt) : record.getPhotonAtTime(iprt);
 
     std::cout
         << "SEvt::LoadInputPhoton_record"
@@ -621,14 +625,23 @@ void SEvt::initInputPhoton()
     bool is_CEGS_simtrace = SFrameGenstep::HasConfigEnv() && SEventConfig::IsRGModeSimtrace() ;
     if(is_CEGS_simtrace) return ;  // skip input photon setup when in simtrace mode with CEGS envvar
 
-    NP* ip = LoadInputPhoton() ;
-    setInputPhoton(ip);
+    if (std::unique_ptr<NP> loaded{LoadInputPhoton()})
+    {
+        setInputPhoton(loaded.get());
+        owned_input_photon = std::move(loaded);
+    }
 }
 
 
 void SEvt::setInputPhoton(NP* p)
 {
     if(p == nullptr) return ;
+    std::unique_ptr<NP> previous_transform(input_photon_transformed);
+    input_photon_transformed = nullptr;
+    if (p == previous_transform.get())
+        owned_input_photon = std::move(previous_transform);
+    else if (p != owned_input_photon.get())
+        owned_input_photon.reset();
     input_photon = p ;
     bool input_photon_expect = input_photon->has_shape(-1,4,4) ;
     if(!input_photon_expect) std::raise(SIGINT) ;
@@ -866,18 +879,12 @@ void SEvt::transformInputPhoton()
 
     bool normalize = true ;  // normalize mom and pol after doing the transform
 
-    NP* ipt = fr.transform_photon_m2w( input_photon, normalize );
+    std::unique_ptr<NP> transformed(fr.transform_photon_m2w(input_photon, normalize));
+    if (!transformInputPhoton_WIDE && transformed->ebyte == 8)
+        transformed.reset(NP::MakeNarrow(transformed.get()));
 
-    if(transformInputPhoton_WIDE)  // see notes/issues/G4ParticleChange_CheckIt_warnings.rst
-    {
-        input_photon_transformed = ipt ;
-    }
-    else
-    {
-        input_photon_transformed = ipt->ebyte == 8 ? NP::MakeNarrow(ipt) : ipt ;
-        // narrow here to prevent immediate A:B difference with Geant4 seeing double precision
-        // and Opticks float precision
-    }
+    delete input_photon_transformed;
+    input_photon_transformed = transformed.release();
 }
 
 /**

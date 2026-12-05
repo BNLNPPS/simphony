@@ -52,11 +52,12 @@ index and photon offset in addition to  gentype/trackid/matline/numphotons
 
 **/
 
-#include <cassert>
-#include <vector>
-#include <string>
-#include <sstream>
 #include "plog/Severity.h"
+#include <cassert>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "EventTiming.hh"
 #include "scuda.h"
@@ -307,6 +308,8 @@ struct SYSRAP_API SEvt : public SCompProvider
     ~SEvt();
 
   private:
+    std::unique_ptr<NP> owned_input_photon;
+
     SEvt();
     SEvt(const SEvt&) = delete;
     SEvt& operator=(const SEvt&) = delete;
