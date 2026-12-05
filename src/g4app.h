@@ -676,7 +676,7 @@ struct EventAction : G4UserEventAction
             return;
         }
 
-        auto gpu_hits = SimulateOnGPU(event_id, has_gpu_work, std::move(input));
+        auto         gpu_hits = SimulateOnGPU(event_id, has_gpu_work, std::move(input));
         const size_t num_gpu_hits = gpu_hits ? gpu_hits->shape[0] : 0;
         G4cout << "EventAction::EndOfEventAction: Event " << event_id
                << ": Collected GPU hits: " << num_gpu_hits << G4endl;
@@ -1022,7 +1022,7 @@ struct RunAction : G4UserRunAction
             }
             const auto* simg4ox_run = static_cast<const Simg4oxRun*>(run);
             auto        gpu_hits = shared_state->thread_pool ? shared_state->thread_pool->FinishRun(timing)
-                                                         : simg4ox_run->GPUHits(shared_state->gpu_options.has_value());
+                                                             : simg4ox_run->GPUHits(shared_state->gpu_options.has_value());
             auto        g4_hits = simg4ox_run->G4Hits();
 
             simphony::RunOutput output;

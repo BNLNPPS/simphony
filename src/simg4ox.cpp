@@ -186,7 +186,7 @@ int main(int argc, char** argv)
     }
     const bool use_gpu_pool = num_threads > 1 &&
                               (gpu_dispatch == "pool" || (gpu_dispatch == "auto" && visible_devices.size() > 1));
-    const bool use_threads = gpu_dispatch == "threads";
+    const bool                       use_threads = gpu_dispatch == "threads";
     std::vector<simphony::GpuDevice> used_devices = (use_gpu_pool || use_threads)
                                                         ? visible_devices
                                                         : std::vector<simphony::GpuDevice>{visible_devices.front()};
@@ -223,7 +223,8 @@ int main(int argc, char** argv)
     timing_metadata.primary_momentum_gev_c = primary.enabled ? primary.momentum_gev_c : 0.0;
     timing_metadata.primary_multiplicity = primary.enabled ? primary.multiplicity : cfg.torch.numphoton;
     timing_metadata.num_threads = num_threads;
-    timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : use_threads ? "threads" : "direct";
+    timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : use_threads ? "threads"
+                                                                       : "direct";
     timing_metadata.gpu_threads = use_threads ? static_cast<int>(used_devices.size()) : 0;
     for (const auto& device : used_devices)
         timing_metadata.gpu_devices.push_back({device.ordinal, device.uuid, device.name, device.memory_bytes});
