@@ -203,10 +203,11 @@ without the final `A000` or `B000` event-index subdirectory. The app-level
 `event.mode_lite=Standard`, `s_hits.npy` contains GPU hits as `float32`
 with shape `(H, 4, 4)` in the `sphoton` layout. With `Lite` or
 `DebugCompare`, it contains the selected compact GPU hits as `uint32`
-with shape `(H, 4)` for the direct and native thread backends. The subprocess
-pool uses its existing full-photon wire format. `g_hits.npy` contains Geant4 sensitive-detector
-hits as `float32` with shape `(H, 4, 4)` in all three modes, including
-MT runs. Empty arrays retain their configured dtype and shape.
+with shape `(H, 4)` for the direct and native thread backends, including
+empty arrays. The subprocess pool requires full photon records and reports
+an error if an event produces compact GPU hits. Its empty GPU hit array has
+shape `(0, 4, 4)` and dtype `float32`. Geant4 hits in `g_hits.npy` always
+use `float32` with shape `(H, 4, 4)`.
 
 ### File schemas
 

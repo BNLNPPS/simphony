@@ -201,8 +201,8 @@ Serial mode also supports full CPU-side photon-history recording.
 - `s_hits.npy` — Simphony GPU hits
 - `g_hits.npy` — Geant4 hits
 
-Both arrays use the `sphoton` layout and are written under the configured
-`event.output_dir`.
+Both arrays are written under `event.output_dir`. The GPU hit layout depends
+on the event mode and dispatch backend. See the [output protocol](../docs/inputs-outputs.md#output-protocol).
 
 **Source files:** `src/simg4ox.cpp`, `src/g4app.h`
 

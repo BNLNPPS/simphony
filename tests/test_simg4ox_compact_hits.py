@@ -11,7 +11,7 @@ import tempfile
 import numpy as np
 
 
-def check(binary, threads, mode, merge, empty, output):
+def check(binary, threads, mode, merge, empty, output, dispatch="threads"):
     repo = Path(__file__).resolve().parents[1]
     config = json.loads((repo / "config/dev_timing.json").read_text())
     config["event"].update(event_mode="Hit", mode_lite=mode, mode_merge=merge, maxslot=4096,
@@ -21,7 +21,7 @@ def check(binary, threads, mode, merge, empty, output):
     command = [str(binary), "-c", "compact", "-g", str(repo / "tests/geom/opticks_raindrop.gdml"),
                "-m", "run.mac", "--threads", str(threads), "--seed", "42"]
     if threads > 1:
-        command.extend(["--gpu-dispatch", "threads"])
+        command.extend(["--gpu-dispatch", dispatch])
     if empty:
         command.extend(["--particle", "geantino"])
     else:
@@ -29,6 +29,11 @@ def check(binary, threads, mode, merge, empty, output):
     result = subprocess.run(command, cwd=output, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=90,
                             env=dict(os.environ, OPTICKS_HOME=str(repo), SIMPHONY_CONFIG_DIR=str(output)))
+    if dispatch == "pool" and not empty:
+        assert result.returncode != 0, result.stdout[-5000:]
+        assert "compact GPU hits cannot be read as full photon records" in result.stdout, result.stdout[-5000:]
+        assert not (output / "s_hits.npy").exists()
+        return
     assert result.returncode == 0, result.stdout[-5000:]
     with (output / "events.csv").open() as stream:
         rows = list(csv.DictReader(stream))
@@ -36,7 +41,8 @@ def check(binary, threads, mode, merge, empty, output):
     count = sum(int(row["num_gpu_hits"]) for row in rows)
     assert (count == 0) == empty
     hits = np.load(output / "s_hits.npy")
-    assert (hits.dtype, hits.shape) == (np.uint32, (count, 4)), (hits.dtype, hits.shape)
+    expected = (np.float32, (count, 4, 4)) if dispatch == "pool" else (np.uint32, (count, 4))
+    assert (hits.dtype, hits.shape) == expected, (hits.dtype, hits.shape)
     if not empty:
         component = "hitlitemerged.npy" if merge == "Merged" else "hitlite.npy"
         event_hits = [np.load(output / "ALL0" / f"A{event:03d}" / component)
@@ -59,3 +65,7 @@ if __name__ == "__main__":
     ]:
         with tempfile.TemporaryDirectory() as tmp:
             check(args.binary.resolve(), args.threads, mode, merge, empty, Path(tmp))
+    if args.threads > 1:
+        for empty in (True, False):
+            with tempfile.TemporaryDirectory() as tmp:
+                check(args.binary.resolve(), args.threads, "Lite", "Separate", empty, Path(tmp), dispatch="pool")

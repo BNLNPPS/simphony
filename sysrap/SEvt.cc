@@ -4,6 +4,7 @@
 #include <csignal>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "scuda.h"
 #include "squad.h"
@@ -4835,6 +4836,8 @@ void SEvt::getPhoton(sphoton& p, unsigned idx) const  // global
 void SEvt::getHit(sphoton& p, unsigned idx) const
 {
     const NP* hit = getHit();
+    if (hit && !hit->has_shape(-1, 4, 4))
+        throw std::runtime_error("compact GPU hits cannot be read as full photon records");
     sphoton::Get(p, hit, idx );
 }
 
