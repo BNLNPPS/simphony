@@ -107,75 +107,75 @@ private:
   public:
     static CSGOptiX* Create(CSGFoundry* foundry );
 
-    CSGOptiX(const CSGOptiX&) = delete;
-    CSGOptiX& operator=(const CSGOptiX&) = delete;
+
     virtual ~CSGOptiX();
     CSGOptiX(const CSGFoundry* foundry );
+    CSGOptiX(const CSGOptiX&) = delete;
+    CSGOptiX& operator=(const CSGOptiX&) = delete;
 
-private:
-  CSGOptiX(const CSGFoundry* foundry, const CSGDeviceGeometry& geometry);
-  void init(const CSGDeviceGeometry& geometry);
-  void initMeta();
-  void initCtx();
-  void initPIP();
-  void initSBT();
-  void initCheckSim();
-  void initStack();
-  void initParams();
-  void initGeometry(const CSGDeviceGeometry& geometry);
-  void initSimulate();
-  void initRender();
-  void initPIDXYZ();
+  private:
+    CSGOptiX(const CSGFoundry* foundry, const CSGDeviceGeometry& geometry);
+    void init(const CSGDeviceGeometry& geometry);
+    void initMeta();
+    void initCtx();
+    void initPIP();
+    void initSBT();
+    void initCheckSim();
+    void initStack();
+    void initParams();
+    void initGeometry(const CSGDeviceGeometry& geometry);
+    void initSimulate();
+    void initRender();
+    void initPIDXYZ();
+ public:
+    void setExternalDevicePixels(uchar4* _d_pixel );
+    void destroy();
+ public:
 
-public:
-  void setExternalDevicePixels(uchar4* _d_pixel);
-  void destroy();
+    void setFrame();
+    void setFrame(const char* moi);
+    void setFrame(const float4& ce);
+    void setFrame(const sframe& fr_);
 
-public:
-  void setFrame();
-  void setFrame(const char* moi);
-  void setFrame(const float4& ce);
-  void setFrame(const sframe& fr_);
+    static constexpr const char* _prepareParamRender_DEBUG = "CSGOptiX__prepareParamRender_DEBUG" ;
+    void prepareParamRender();
+    void prepareParamSimulate();
+    void prepareParam();
 
-  static constexpr const char* _prepareParamRender_DEBUG = "CSGOptiX__prepareParamRender_DEBUG";
-  void prepareParamRender();
-  void prepareParamSimulate();
-  void prepareParam();
+ private:
+    double launch();
+ private:
+    const char* getRenderStemDefault() const ;
+ public:
 
-private:
-  double launch();
+    bool handle_snap(int wanted_snap);
 
-private:
-  const char* getRenderStemDefault() const;
+    double render(const char* stem_=nullptr);
+    void   render_save(const char* stem_=nullptr);
+    void   render_save_inverted(const char* stem_=nullptr);
+    void   render_save_(const char* stem_=nullptr, bool inverted=false);
 
-public:
-  bool handle_snap(int wanted_snap);
+    double simtrace(int eventID);
+    double simulate(int eventID, bool reset);
+    void   reset(int eventID);
 
-  double render(const char* stem_ = nullptr);
-  void render_save(const char* stem_ = nullptr);
-  void render_save_inverted(const char* stem_ = nullptr);
-  void render_save_(const char* stem_ = nullptr, bool inverted = false);
+    NP* simulate(const NP* gs, int eventID);
 
-  double simtrace(int eventID);
-  double simulate(int eventID, bool reset);
-  void reset(int eventID);
 
-  NP* simulate(const NP* gs, int eventID);
 
-  // these launch  methods fulfil SCSGOptix protocal base
-  // the latter two get invoked from QSim::simtrace QSim::simulate following genstep uploading
-public:
-  double render_launch();
+    // these launch  methods fulfil SCSGOptix protocal base
+    // the latter two get invoked from QSim::simtrace QSim::simulate following genstep uploading
+ public:
+    double render_launch();
+ private:
+    double simtrace_launch();
+    double simulate_launch();
 
-private:
-  double simtrace_launch();
-  double simulate_launch();
-
-public:
-  const CSGFoundry* getFoundry() const;
-  static std::string AnnotationTime(double dt, const char* extra = nullptr);
-  const char* getDefaultSnapPath() const;
-  void snap(const char* path, bool inverted);
+ public:
+    const CSGFoundry* getFoundry() const ;
+    static std::string AnnotationTime( double dt, const char* extra=nullptr );
+    const char* getDefaultSnapPath() const ;
+    void snap(const char* path, bool inverted);
 
 #ifdef WITH_FRAME_PHOTON
     void writeFramePhoton(const char* dir, const char* name);

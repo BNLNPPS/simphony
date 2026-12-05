@@ -225,7 +225,6 @@ int main(int argc, char** argv)
     timing_metadata.num_threads = num_threads;
     timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : use_threads ? "threads"
                                                                        : "direct";
-    timing_metadata.gpu_threads = use_threads ? static_cast<int>(used_devices.size()) : 0;
     for (const auto& device : used_devices)
         timing_metadata.gpu_devices.push_back({device.ordinal, device.uuid, device.name, device.memory_bytes});
     timing_metadata.cpu_recorder_enabled = num_threads == 1 && !no_cpu_recorder;

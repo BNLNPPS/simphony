@@ -373,7 +373,7 @@ std::filesystem::path TemporaryPath(const std::filesystem::path& destination)
 
 const char* DispatchMode(const EventTimingMetadata& metadata)
 {
-    if (metadata.gpu_threads)
+    if (metadata.gpu_dispatch == "threads")
         return "asynchronous";
     return metadata.num_threads > 1 ? "synchronous" : "blocking";
 }
@@ -1298,7 +1298,7 @@ std::string EventTimingRecorder::SerializeCsv(const EventTimingMetadata& metadat
             << row.worker_id << ',' << metadata.num_threads << ','
             << row.gpu_device_id << ',' << CsvField(row.gpu_uuid) << ',';
         if (row.gpu_device_id < 0)
-            csv << (metadata.gpu_threads ? ",,," : "0,0,0,");
+            csv << (metadata.gpu_dispatch == "threads" ? ",,," : "0,0,0,");
         else if (row.helper_service)
             csv << Seconds(row.service_start_ns - run_origin_.steady_time_ns) << ','
                 << Seconds(row.service_end_ns - run_origin_.steady_time_ns) << ','
@@ -1352,7 +1352,7 @@ std::string EventTimingRecorder::SerializeManifest(const EventTimingMetadata& me
     manifest.js["torch_input_randomness"] = metadata.torch_seed == 0 ? "fixed-input timing repeats" : "not applicable";
     manifest.js["run_origin_steady_ns"] = run_origin_.steady_time_ns;
     manifest.js["process_cpu_scope"] = "whole process; MT intervals include other workers";
-    manifest.js["thread_cpu_scope"] = metadata.gpu_threads ? "pre: Geant4 worker; post: GPU service thread" : "calling event worker";
+    manifest.js["thread_cpu_scope"] = metadata.gpu_dispatch == "threads" ? "pre: Geant4 worker; post: GPU service thread" : "calling event worker";
     manifest.js["gpu_release_boundary"] = "after hit collection and reset; optional for legacy callers";
     return manifest.js.dump(2) + '\n';
 }

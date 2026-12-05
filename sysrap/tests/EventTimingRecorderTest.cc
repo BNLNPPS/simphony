@@ -519,7 +519,6 @@ void TestQueuedEvent(const fs::path& directory)
     auto metadata = Metadata();
     metadata.num_threads = 4;
     metadata.gpu_dispatch = "threads";
-    metadata.gpu_threads = 2;
     metadata.gpu_devices = {{0, "GPU-0", "", 0}, {1, "GPU-test", "", 0}};
     master.Write(metadata);
 

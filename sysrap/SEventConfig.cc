@@ -22,12 +22,13 @@
 
 #include "SPath.hh"   // only SPath::Make to replace
 
-#include "OpticksPhoton.hh"
-#include "SComp.h"
+
+
 #include "SEventConfig.hh"
-#include "SGpuWorkerLocal.hh"
-#include "SRG.h" // raygenmode
-#include "SRM.h" // runningmode
+#include "SRG.h"  // raygenmode
+#include "SRM.h"  // runningmode
+#include "SComp.h"
+#include "OpticksPhoton.hh"
 
 #include "SLOG.hh"
 
@@ -165,8 +166,6 @@ bool        SEventConfig::GPU_Simulation(){  return _IntegrationMode == 1 || _In
 bool        SEventConfig::CPU_Simulation(){  return _IntegrationMode == 2 || _IntegrationMode == 3 ; }
 
 const char* SEventConfig::EventMode(){ return _EventMode ; }
-thread_local bool SGpuWorkerLocal::active = false;
-
 int SEventConfig::DeviceIndex()
 {
     const auto* context = CONTEXT.load();

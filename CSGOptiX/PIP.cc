@@ -280,14 +280,9 @@ OptixModule PIP::CreateModule(OptixDeviceContext context, const char* ptx_path, 
     char log[2048]; // For error reporting from OptiX creation functions
 
     OPTIX_CHECK_LOG(optixModuleCreate(
-        context,
-        &module_compile_options,
-        &pipeline_compile_options,
-        ptx.c_str(),
-        ptx.size(),
-        log,
-        &sizeof_log,
-        &module));
+        context, &module_compile_options, &pipeline_compile_options,
+        ptx.c_str(), ptx.size(),
+        log, &sizeof_log, &module));
 
     return module ; 
 }
@@ -324,13 +319,8 @@ void PIP::createRaygenPG()
     unsigned num_program_groups = 1;
 
     OPTIX_CHECK_LOG(optixProgramGroupCreate(
-        properties->context,
-        &desc,
-        num_program_groups,
-        &program_group_options,
-        log,
-        &sizeof_log,
-        &raygen_pg));
+        properties->context, &desc, num_program_groups, &program_group_options,
+        log, &sizeof_log, &raygen_pg));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 
@@ -363,13 +353,8 @@ void PIP::createMissPG()
     unsigned num_program_groups = 1;
 
     OPTIX_CHECK_LOG(optixProgramGroupCreate(
-        properties->context,
-        &desc,
-        num_program_groups,
-        &program_group_options,
-        log,
-        &sizeof_log,
-        &miss_pg));
+        properties->context, &desc, num_program_groups, &program_group_options,
+        log, &sizeof_log, &miss_pg));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 
@@ -484,14 +469,9 @@ void PIP::linkPipeline(unsigned max_trace_depth)
     char   log[2048];
 
     OPTIX_CHECK_LOG(optixPipelineCreate(
-        properties->context,
-        &pipeline_compile_options,
-        &pipeline_link_options,
-        program_groups,
-        sizeof(program_groups) / sizeof(program_groups[0]),
-        log,
-        &sizeof_log,
-        &pipeline));
+        properties->context, &pipeline_compile_options, &pipeline_link_options,
+        program_groups, sizeof(program_groups) / sizeof(program_groups[0]),
+        log, &sizeof_log, &pipeline));
 
     if(sizeof_log > 0) std::cout << log << std::endl ; 
     assert( sizeof_log == 0); 

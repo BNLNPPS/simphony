@@ -435,8 +435,6 @@ struct EventTimingMetadata
     bool cpu_recorder_enabled{true};
     /** Torch input seed (fixed at zero), or -1 for non-torch sources. */
     long torch_seed{-1};
-    /** Number of asynchronous GPU service threads, or zero for direct dispatch. */
-    int gpu_threads{0};
     /** Geant4 run number for this file of event-local IDs. */
     int run_id{-1};
 };

@@ -304,123 +304,126 @@ struct SYSRAP_API SEvt : public SCompProvider
     static std::array<SEvt*, MAX_INSTANCE> INSTANCES ;
     static std::string DescINSTANCE();
 
-private:
+    ~SEvt();
+
+  private:
     SEvt();
     SEvt(const SEvt&) = delete;
     SEvt& operator=(const SEvt&) = delete;
     void init();
 
 public:
-  ~SEvt();
-  void setFoldVerbose(bool v);
+    void setFoldVerbose(bool v);
 
-  static const char* GetSaveDir(int idx);
-  const char* getSaveDir() const;
-  const char* getLoadDir() const;
-  int getTotalItems() const;
+    static const char* GetSaveDir(int idx) ;
+    const char* getSaveDir() const ;
+    const char* getLoadDir() const ;
+    int getTotalItems() const ;
 
-  static constexpr const char* SearchCFBase_RELF = "CSGFoundry/solid.npy";
-  const char* getSearchCFBase() const;
+    static constexpr const char* SearchCFBase_RELF = "CSGFoundry/solid.npy" ;
+    const char* getSearchCFBase() const ;
 
-  static const char* INPUT_GENSTEP_DIR;
-  static const char* INPUT_PHOTON_DIR;
-  static const char* ResolveInputArray(const char* spec, const char* dir);
-  static NP* LoadInputArray(const char* path);
+    static const char* INPUT_GENSTEP_DIR ;
+    static const char* INPUT_PHOTON_DIR ;
+    static const char* ResolveInputArray(const char* spec, const char* dir) ;
+    static NP* LoadInputArray(const char* path) ;
 
-  static NP* LoadInputGenstep_array(int idx);
-  static NP* LoadInputGenstep_array(const char* spec);
+    static NP* LoadInputGenstep_array(int idx);
+    static NP* LoadInputGenstep_array(const char* spec);
 
-  static NP* LoadInputPhoton();
-  static NP* LoadInputPhoton(const char* spec);
-  static bool IsInputPhotonRecord(const char* spec);
-  static NP* LoadInputPhoton_photon(const char* spec);
-  static NP* LoadInputPhoton_record(const char* spec);
+    static NP* LoadInputPhoton();
+    static NP* LoadInputPhoton(const char* spec);
+    static bool IsInputPhotonRecord(   const char* spec );
+    static NP* LoadInputPhoton_photon( const char* spec);
+    static NP* LoadInputPhoton_record( const char* spec);
 
-  // NB these _array methods are lower level than createInputGenstep_configured
-  void initInputGenstep_array();
-  void setInputGenstep_array(NP* g);
-  NP* getInputGenstep_array() const;
-  bool hasInputGenstep_array() const;
-  bool hasInputGenstep_arrayPath() const;
 
-  void initInputPhoton();
-  void setInputPhoton(NP* p);
+    // NB these _array methods are lower level than createInputGenstep_configured
+    void initInputGenstep_array();
+    void setInputGenstep_array(NP* g);
+    NP* getInputGenstep_array() const ;
+    bool hasInputGenstep_array() const ;
+    bool hasInputGenstep_arrayPath() const ;
 
-  NP* getInputPhoton_() const;
-  bool hasInputPhoton() const;
-  NP* getInputPhoton() const; // returns input_photon_transformed when exists
-  bool hasInputPhotonTransformed() const;
 
-  NP* gatherInputGenstep() const; // returns a copy of the input genstep array
-  NP* gatherInputPhoton() const;  // returns a copy of the input photon array
+    void initInputPhoton();
+    void setInputPhoton(NP* p);
 
-  void initG4State();
-  NP* makeG4State() const;
-  void setG4State(NP* state);
-  NP* gatherG4State() const;
-  const NP* getG4State() const;
+    NP* getInputPhoton_() const ;
+    bool hasInputPhoton() const ;
+    NP* getInputPhoton() const ;    // returns input_photon_transformed when exists
+    bool hasInputPhotonTransformed() const ;
 
-  void setFr(const sframe& _fr);
-  void setFramePlaceholder();
+    NP* gatherInputGenstep() const ;   // returns a copy of the input genstep array
+    NP* gatherInputPhoton() const ;   // returns a copy of the input photon array
 
-  static const bool transformInputPhoton_VERBOSE;
-  static const bool transformInputPhoton_WIDE;
-  void transformInputPhoton();
+    void initG4State() ;
+    NP* makeG4State() const ;
+    void setG4State(NP* state) ;
+    NP* gatherG4State() const ;
+    const NP* getG4State() const ;
 
-  NP* createInputGenstep_simtrace();
-  NP* createInputGenstep_simulate();
-  NP* createInputGenstep_configured();
-  void addInputGenstep();
+    void setFr(const sframe& _fr);
+    void setFramePlaceholder();
 
-  void assertZeroGenstep();
+    static const bool transformInputPhoton_VERBOSE ;
+    static const bool transformInputPhoton_WIDE ;
+    void transformInputPhoton();
 
-  const char* getFrameId() const;
-  const NP* getFrameArray() const;
-  static const char* GetFrameId(int idx);
-  static const NP* GetFrameArray(int idx);
+    NP* createInputGenstep_simtrace();
+    NP* createInputGenstep_simulate();
+    NP* createInputGenstep_configured();
+    void addInputGenstep();
 
-  void setFrame_HostsideSimtrace();
+    void assertZeroGenstep();
 
-  void setSim(const SSim* sim);
-  void setFrame(unsigned ins_idx);
+    const char* getFrameId() const ;
+    const NP*   getFrameArray() const ;
+    static const char* GetFrameId(int idx) ;
+    static const NP*   GetFrameArray(int idx) ;
 
-  //// below decl order matches impl order : KEEP IT THAT WAY
+    void setFrame_HostsideSimtrace() ;
 
-  static SEvt* CreateSimtraceEvent();
+    void setSim(const SSim* sim);
+    void setFrame(unsigned ins_idx);
 
-  void setCompProvider(const SCompProvider* provider);
-  bool isSelfProvider() const;
-  std::string descProvider() const;
+    //// below decl order matches impl order : KEEP IT THAT WAY
 
-  NP* gatherDomain() const;
+    static SEvt* CreateSimtraceEvent();
 
-  static int Count();
-  static SEvt* Get_EGPU();
-  static SEvt* Get_ECPU();
-  static SEvt* Get(int idx);
-  static void Set(int idx, SEvt* inst);
+    void setCompProvider(const SCompProvider* provider);
+    bool isSelfProvider() const ;
+    std::string descProvider() const ;
 
-  static SEvt* Create_EGPU();
-  static SEvt* Create_ECPU();
-  static SEvt* Create(int idx);
-  static SEvt* CreateOrReuse(int idx);
+    NP* gatherDomain() const ;
 
-  static SEvt* CreateOrReuse_EGPU();
-  static SEvt* CreateOrReuse_ECPU();
-  static void CreateOrReuse();
-  static void SetFr(const sframe& fr);
+    static int  Count() ;
+    static SEvt* Get_EGPU() ;
+    static SEvt* Get_ECPU() ;
+    static SEvt* Get(int idx) ;
+    static void Set(int idx, SEvt* inst);
 
-  bool isEGPU() const;
-  bool isECPU() const;
-  bool isFirstEvtInstance() const; // within the event
-  bool isLastEvtInstance() const;  // within the event
+    static SEvt* Create_EGPU() ;
+    static SEvt* Create_ECPU() ;
+    static SEvt* Create(int idx) ;
+    static SEvt* CreateOrReuse(int idx) ;
 
-  SEvt* getSibling() const;
+    static SEvt* CreateOrReuse_EGPU();
+    static SEvt* CreateOrReuse_ECPU();
+    static void CreateOrReuse();
+    static void SetFr(const sframe& fr);
 
-  static bool Exists(int idx);
-  static bool Exists_ECPU();
-  static bool Exists_EGPU();
-  static void Check(int idx);
+    bool isEGPU() const ;
+    bool isECPU() const ;
+    bool isFirstEvtInstance() const ;  // within the event
+    bool isLastEvtInstance() const ;   // within the event
+
+    SEvt* getSibling() const ;
+
+    static bool Exists(int idx);
+    static bool Exists_ECPU();
+    static bool Exists_EGPU();
+    static void Check(int idx);
 
 #ifndef PRODUCTION
     static void AddTag(int idx, unsigned stack, float u );

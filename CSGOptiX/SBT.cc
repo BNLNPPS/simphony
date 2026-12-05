@@ -321,6 +321,7 @@ SBT::createGAS
 
 void SBT::createGAS(unsigned gas_idx)
 {
+    OptixDeviceContext context = properties->context;
     SOPTIX_BuildInput* bi = nullptr ;
     SOPTIX_Accel* gas = nullptr ;
 
@@ -347,7 +348,7 @@ void SBT::createGAS(unsigned gas_idx)
         assert(mg);
 
         SOPTIX_MeshGroup* xmg = SOPTIX_MeshGroup::Create( mg ) ;
-        gas = SOPTIX_Accel::Create(properties->context, xmg->bis);
+        gas = SOPTIX_Accel::Create(context, xmg->bis);
         xgas[gas_idx] = xmg ;
     }
     else
@@ -355,7 +356,7 @@ void SBT::createGAS(unsigned gas_idx)
         // analytic geometry
         SCSGPrimSpec ps = foundry->getPrimSpecDevice(gas_idx, device_prims);
         bi = new SOPTIX_BuildInput_CPA(ps) ;
-        gas = SOPTIX_Accel::Create(properties->context, bi);
+        gas = SOPTIX_Accel::Create(context, bi);
         vbis.push_back(bi);
     }
     vgas[gas_idx] = gas ;
@@ -411,6 +412,7 @@ Hmm: usually only one IAS.
 
 void SBT::createIAS(unsigned ias_idx)
 {
+    OptixDeviceContext context = properties->context;
     unsigned num_inst = foundry->getNumInst();
     unsigned num_ias_inst = foundry->getNumInstancesIAS(ias_idx, emm);
     LOG(LEVEL)
@@ -429,7 +431,7 @@ void SBT::createIAS(unsigned ias_idx)
     LOG(LEVEL) << descIAS(inst);
 
     SOPTIX_BuildInput* ia = new SOPTIX_BuildInput_IA(instances) ;
-    SOPTIX_Accel*      ias = SOPTIX_Accel::Create(properties->context, ia);
+    SOPTIX_Accel*      ias = SOPTIX_Accel::Create(context, ia);
     vias.push_back(ias);
     vbis.push_back(ia);
 }

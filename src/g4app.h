@@ -991,7 +991,7 @@ struct RunAction : G4UserRunAction
             return;
         }
         shared_state->BeginRun(run->GetRunID());
-        if (timing_metadata.gpu_threads && !shared_state->thread_pool)
+        if (timing_metadata.gpu_dispatch == "threads" && !shared_state->thread_pool)
             shared_state->thread_pool = std::make_unique<simphony::GpuThreadPool>(shared_state->gpu_devices);
         if (timing)
             timing->BeginRun();
@@ -1099,7 +1099,7 @@ struct ActionInitialization : G4VUserActionInitialization
 
         SetUserAction(new PrimaryGenerator(cfg, sev, primary, local_timing));
         SetUserAction(new RunAction(cfg, shared_state, primary.enabled, local_timing, timing_metadata));
-        SetUserAction(new EventAction(sev, shared_state, multithreaded && !timing_metadata.gpu_threads, primary.enabled, local_timing));
+        SetUserAction(new EventAction(sev, shared_state, multithreaded && timing_metadata.gpu_dispatch != "threads", primary.enabled, local_timing));
         SetUserAction(new TrackingAction(sev));
 
         if (sev || primary.enabled)

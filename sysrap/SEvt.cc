@@ -46,6 +46,8 @@
 #include "SRecord.h"
 #include "SSim.hh"
 
+thread_local bool SGpuWorkerLocal::active = false;
+
 bool SEvt::NPFOLD_VERBOSE = ssys::getenvbool(SEvt__NPFOLD_VERBOSE) ;
 bool SEvt::GATHER = ssys::getenvbool(SEvt__GATHER) ;
 bool SEvt::SAVE = ssys::getenvbool(SEvt__SAVE) ;
