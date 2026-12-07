@@ -74,7 +74,15 @@ SBT::SBT(const PIP* pip_)
     foundry(nullptr),
     scene(nullptr)
 {
-    init();
+    try
+    {
+        init();
+    }
+    catch (...)
+    {
+        destroy();
+        throw;
+    }
 }
 
 SBT::~SBT()
@@ -103,6 +111,16 @@ void SBT::destroy()
     vias.clear();
     for (SOPTIX_BuildInput* bi : vbis) delete bi;
     vbis.clear();
+    // Triangulated groups own their uploaded mesh and per-part build inputs.
+    for (const auto& [index, group] : xgas)
+    {
+        if (!group)
+            continue;
+        for (const auto* input : group->bis) delete input;
+        delete group->cmg;
+        delete group;
+    }
+    xgas.clear();
     destroyRaygen();
     destroyMiss();
     destroyHitgroup();
@@ -126,7 +144,8 @@ void SBT::createRaygen()
 
 void SBT::destroyRaygen()
 {
-    CUDA_CHECK( cudaFree( reinterpret_cast<void*>( d_raygen ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_raygen)));
+    delete raygen;
 }
 
 void SBT::updateRaygen()
@@ -162,7 +181,8 @@ void SBT::createMiss()
 
 void SBT::destroyMiss()
 {
-    CUDA_CHECK( cudaFree( reinterpret_cast<void*>( d_miss ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_miss)));
+    delete miss;
 }
 
 void SBT::updateMiss()
@@ -302,8 +322,7 @@ SBT::createGAS
 
 void SBT::createGAS(unsigned gas_idx)
 {
-    SOPTIX_BuildInput* bi = nullptr ;
-    SOPTIX_Accel* gas = nullptr ;
+    auto& gas = vgas[gas_idx];
 
     bool trimesh = foundry->isSolidTrimesh(gas_idx); // now based on forced triangulation config
 
@@ -327,19 +346,18 @@ void SBT::createGAS(unsigned gas_idx)
             ;
         assert(mg);
 
-        SOPTIX_MeshGroup* xmg = SOPTIX_MeshGroup::Create( mg ) ;
-        gas = SOPTIX_Accel::Create(Ctx::context, xmg->bis );
-        xgas[gas_idx] = xmg ;
+        auto& xmg = xgas[gas_idx];
+        xmg = SOPTIX_MeshGroup::Create(mg);
+        gas = SOPTIX_Accel::Create(Ctx::context, xmg->bis);
     }
     else
     {
         // analytic geometry
         SCSGPrimSpec ps = foundry->getPrimSpec(gas_idx);
-        bi = new SOPTIX_BuildInput_CPA(ps) ;
-        gas = SOPTIX_Accel::Create(Ctx::context, bi );
-        vbis.push_back(bi);
+        auto&        bi = vbis.emplace_back();
+        bi = new SOPTIX_BuildInput_CPA(ps);
+        gas = SOPTIX_Accel::Create(Ctx::context, bi);
     }
-    vgas[gas_idx] = gas ;
 }
 
 
@@ -409,10 +427,10 @@ void SBT::createIAS(unsigned ias_idx)
 
     LOG(LEVEL) << descIAS(inst);
 
-    SOPTIX_BuildInput* ia = new SOPTIX_BuildInput_IA(instances) ;
-    SOPTIX_Accel* ias = SOPTIX_Accel::Create(Ctx::context, ia );
-    vias.push_back(ias);
-    vbis.push_back(ia);
+    auto& ia = vbis.emplace_back();
+    ia = new SOPTIX_BuildInput_IA(instances);
+    auto& ias = vias.emplace_back();
+    ias = SOPTIX_Accel::Create(Ctx::context, ia);
 }
 
 /**
@@ -1002,7 +1020,8 @@ void SBT::UploadHitGroup(OptixShaderBindingTable& sbt, CUdeviceptr& d_hitgroup, 
 
 void SBT::destroyHitgroup()
 {
-    CUDA_CHECK( cudaFree( reinterpret_cast<void*>( d_hitgroup ) ) );
+    CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(d_hitgroup)));
+    delete[] hitgroup;
 }
 
 

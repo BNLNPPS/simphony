@@ -51,6 +51,12 @@ set_tests_properties(Simphony.Api.failed_initialization PROPERTIES
     TIMEOUT 120
 )
 
+add_executable(SbtBuildFailureTest SbtBuildFailureTest.cc)
+target_link_libraries(SbtBuildFailureTest PRIVATE simphony::simphony Geant4::G4gdml)
+add_test(NAME Simphony.SbtBuildFailure COMMAND SbtBuildFailureTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml")
+set_tests_properties(Simphony.SbtBuildFailure PROPERTIES
+    ENVIRONMENT "SIMPHONY_PTX_DIR=${PROJECT_BINARY_DIR}/ptx" LABELS "api;gpu" SKIP_RETURN_CODE 77 TIMEOUT 120)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # A non-ELF file makes driver lookup fail before reaching the system library.
     set(DRIVERLESS_LIB_DIR "${SIMPHONY_API_TEST_WORKDIR}/driverless_lib")

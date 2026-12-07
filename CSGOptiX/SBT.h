@@ -48,9 +48,9 @@ struct SBT
     const CSGFoundry*  foundry ;
     const SScene*      scene ;
 
-    CUdeviceptr   d_raygen ;
-    CUdeviceptr   d_miss ;
-    CUdeviceptr   d_hitgroup ;
+    CUdeviceptr d_raygen = 0;
+    CUdeviceptr d_miss = 0;
+    CUdeviceptr d_hitgroup = 0;
 
     std::vector<OptixInstance> instances ;
 

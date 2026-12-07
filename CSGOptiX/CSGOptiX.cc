@@ -387,7 +387,15 @@ CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
     sim(QSim::Get()),
     qev(sim == nullptr ? nullptr : sim->qev) // QEvt
 {
-    init();
+    try
+    {
+        init();
+    }
+    catch (...)
+    {
+        destroy();
+        throw;
+    }
 }
 
 void CSGOptiX::init()
