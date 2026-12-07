@@ -1,3 +1,4 @@
+#include <dlfcn.h>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -75,8 +76,13 @@ int main(int argc, char** argv)
 {
     try
     {
-        require(argc == 3 || (argc == 4 && std::string(argv[3]) == "--fail-translation"),
-                "usage: SimphonyApiTest GEOMETRY.gdml OUTPUT_DIRECTORY [--fail-translation]");
+        const bool driverless = argc == 4 && std::string(argv[3]) == "--driverless";
+        const bool fail_translation = argc == 4 && std::string(argv[3]) == "--fail-translation";
+        require(argc == 3 || driverless || fail_translation,
+                "usage: SimphonyApiTest GEOMETRY.gdml OUTPUT_DIRECTORY [--fail-translation|--driverless]");
+        if (driverless)
+            require(dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL) == nullptr,
+                    "driverless test found a loadable CUDA driver");
 
         require(!simphony::is_initialized(), "API unexpectedly initialized at process start");
         require(!simphony::has_gpu(), "API unexpectedly has a GPU backend at process start");
@@ -100,7 +106,7 @@ int main(int argc, char** argv)
             .gpu = simphony::GpuRequirement::Disabled,
         };
 
-        if (argc == 4)
+        if (fail_translation)
         {
             identifier.fail_translation = true;
             require_throws<TranslationFailure>(
