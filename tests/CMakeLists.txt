@@ -21,7 +21,7 @@ set_tests_properties(Simphony.EventBuffer PROPERTIES
 )
 
 add_executable(SimphonyApiTest SimphonyApiTest.cc)
-target_link_libraries(SimphonyApiTest PRIVATE simphony::simphony Geant4::G4gdml)
+target_link_libraries(SimphonyApiTest PRIVATE simphony::simphony Geant4::G4gdml ${CMAKE_DL_LIBS})
 
 set(SIMPHONY_API_TEST_WORKDIR "${CMAKE_CURRENT_BINARY_DIR}/simphony_api")
 file(MAKE_DIRECTORY "${SIMPHONY_API_TEST_WORKDIR}")
@@ -50,6 +50,35 @@ set_tests_properties(Simphony.Api.failed_initialization PROPERTIES
     LABELS "api"
     TIMEOUT 120
 )
+
+add_executable(SbtBuildFailureTest SbtBuildFailureTest.cc)
+target_link_libraries(SbtBuildFailureTest PRIVATE simphony::simphony Geant4::G4gdml)
+add_test(NAME Simphony.SbtBuildFailure COMMAND SbtBuildFailureTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml")
+add_test(NAME Simphony.SbtBuildFailure.replacement COMMAND SbtBuildFailureTest "${PROJECT_SOURCE_DIR}/tests/geom/opticks_raindrop.gdml" --replacement)
+set_tests_properties(Simphony.SbtBuildFailure Simphony.SbtBuildFailure.replacement PROPERTIES
+    ENVIRONMENT "SIMPHONY_PTX_DIR=${PROJECT_BINARY_DIR}/ptx;stree__force_triangulate_solid=G4_WATER_solid" LABELS "api;gpu" SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+add_executable(MeshGroupCleanupTest MeshGroupCleanupTest.cc)
+target_link_libraries(MeshGroupCleanupTest PRIVATE SysRap)
+add_test(NAME Simphony.MeshGroupCleanup COMMAND MeshGroupCleanupTest)
+set_tests_properties(Simphony.MeshGroupCleanup PROPERTIES LABELS "gpu" SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # A non-ELF file makes driver lookup fail before reaching the system library.
+    set(DRIVERLESS_LIB_DIR "${SIMPHONY_API_TEST_WORKDIR}/driverless_lib")
+    file(MAKE_DIRECTORY "${DRIVERLESS_LIB_DIR}")
+    file(WRITE "${DRIVERLESS_LIB_DIR}/libcuda.so.1" "CUDA driver unavailable in this test\n")
+    add_test(NAME Simphony.Api.driverless
+        COMMAND SimphonyApiTest
+                "${PROJECT_SOURCE_DIR}/tests/geom/raindrop.gdml"
+                "${SIMPHONY_API_TEST_WORKDIR}/driverless_geometry"
+                --driverless)
+    set_tests_properties(Simphony.Api.driverless PROPERTIES
+        ENVIRONMENT_MODIFICATION "LD_LIBRARY_PATH=path_list_prepend:${DRIVERLESS_LIB_DIR}"
+        WORKING_DIRECTORY "${SIMPHONY_API_TEST_WORKDIR}"
+        LABELS "api"
+        TIMEOUT 120)
+endif()
 
 foreach(FRONTEND IN ITEMS GPUCerenkov GPURaytrace)
     foreach(OUTPUT_MODE IN ITEMS normal output_failure)

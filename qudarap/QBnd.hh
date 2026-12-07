@@ -47,21 +47,24 @@ struct QUDARAP_API QBnd
 #else
     static const plog::Severity LEVEL ;
 #endif
-    static const QBnd*          INSTANCE ; 
-    static const QBnd*          Get(); 
+    static const QBnd* INSTANCE;
+    static const QBnd* Get();
 
-    static qbnd* MakeInstance(const QTex<float4>* tex, const std::vector<std::string>& names ); 
+    static qbnd* MakeInstance(const QTex<float4>* tex, const std::vector<std::string>& names);
 
-    const NP*      dsrc ;  
-    const NP*      src ;  
-    SBnd*          sbn ; 
+    const NP* dsrc = nullptr;
+    const NP* src = nullptr;
+    SBnd*     sbn = nullptr;
 
-    QTex<float4>*  tex ; 
+    QTex<float4>* tex = nullptr;
 
-    qbnd*          qb ;    // formerly bnd 
-    qbnd*          d_qb ;  // formerly d_bnd
+    qbnd* qb = nullptr;   // formerly bnd
+    qbnd* d_qb = nullptr; // formerly d_bnd
 
-    QBnd(const NP* buf); 
+    QBnd(const NP* buf);
+    ~QBnd();
+    QBnd(const QBnd&) = delete;
+    QBnd& operator=(const QBnd&) = delete;
     void init(); 
 
     std::string desc() const ; 
@@ -77,5 +80,7 @@ struct QUDARAP_API QBnd
     void lookup( quad* lookup, int num_lookup, int width, int height ) const ;
     static std::string Dump(   quad* lookup, int num_lookup, int edgeitems=10 );
 
+  private:
+    QBnd() = default;
 };
 

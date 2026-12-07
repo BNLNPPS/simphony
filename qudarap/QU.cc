@@ -138,10 +138,20 @@ T* QU::UploadArray(const T* array, unsigned num_items, const char* label ) // st
 
     alloc_add( label, num_items, sizeof(T) ) ;
 
-    T* d_array = nullptr ;
-    QUDA_CHECK( cudaMalloc(reinterpret_cast<void**>( &d_array ), size ));
-    QUDA_CHECK( cudaMemcpy(reinterpret_cast<void*>( d_array ), array, size, cudaMemcpyHostToDevice ));
-    return d_array ;
+    T* d_array = nullptr;
+    try
+    {
+        QUDA_CHECK(cudaMalloc(reinterpret_cast<void**>(&d_array), size));
+        QUDA_CHECK(cudaMemcpy(d_array, array, size, cudaMemcpyHostToDevice));
+    }
+    catch (...)
+    {
+        if (d_array)
+            cudaFree(d_array);
+        cudaGetLastError();
+        throw;
+    }
+    return d_array;
 }
 
 
@@ -286,7 +296,8 @@ void QU::_cudaMalloc( void** p2p, size_t size, const char* label )
         LOG(error) << msg ;
 
         sdirectory::MakeDirs(out,0);
-        alloc->save(out) ;
+        if (alloc)
+            alloc->save(out);
 
         throw QUDA_Exception( msg.c_str() );
     }

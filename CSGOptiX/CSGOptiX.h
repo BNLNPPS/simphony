@@ -184,4 +184,7 @@ private:
     void write_Ctx_log(const char* dir=nullptr) const ;
 
     static int   _OPTIX_VERSION() ;
+
+  private:
+    Params* device_params = nullptr;
 };

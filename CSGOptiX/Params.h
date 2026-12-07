@@ -95,7 +95,9 @@ struct Params
 
     Params(int raygenmode, unsigned width, unsigned height, unsigned depth);
     void device_alloc();
+    static Params* AllocateDevice();
     void upload();
+    void upload(Params* destination);
 
     std::string desc() const ;
     std::string detail() const ;

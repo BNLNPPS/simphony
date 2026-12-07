@@ -43,7 +43,37 @@ const QPMT<T>* QPMT<T>::INSTANCE = nullptr ;
 template<typename T>
 const QPMT<T>* QPMT<T>::Get(){ return INSTANCE ;  }
 
-
+template <typename T>
+QPMT<T>::~QPMT()
+{
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+#if !defined(MOCK_CURAND) && !defined(MOCK_CUDA)
+    if (d_pmt)
+        cudaFree(d_pmt);
+    if (pmt)
+    {
+        cudaFree(pmt->thickness);
+        cudaFree(pmt->lcqs);
+        cudaFree(pmt->s_qescale);
+    }
+#endif
+    delete rindex_prop;
+    delete qeshape_prop;
+    delete cetheta_prop;
+    delete cecosth_prop;
+    delete s_qeshape_prop;
+    delete rindex3;
+    delete rindex;
+    delete qeshape;
+    delete cetheta;
+    delete cecosth;
+    delete thickness;
+    delete lcqs;
+    delete s_qeshape;
+    delete s_qescale;
+    delete pmt;
+}
 
 template<typename T>
 inline std::string QPMT<T>::Desc() // static
@@ -71,7 +101,6 @@ inline void QPMT<T>::init()
 {
     LOG(LEVEL) << "[" ;
 
-    INSTANCE = this ;
 
     const int ni = s_pmt::NUM_CAT ;   // 3:NNVT/HAMA/NNVT_HiQE
     const int nj = s_pmt::NUM_LAYR ;  // 4:Pyrex/ARC/PHC/Vacuum
@@ -101,6 +130,7 @@ inline void QPMT<T>::init()
     // getting above line to link required template instanciation at tail of qpmt.h
 #endif
     LOG(LEVEL) << "]" ;
+    INSTANCE = this;
 }
 
 

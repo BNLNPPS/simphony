@@ -15,10 +15,11 @@ A: SOPTIX_Scene.h (used for triangulated rendering) holds buildInputs vector for
 
 **/
 
+#include <memory>
+
 #include "SOPTIX_Desc.h"
 #include "SOPTIX_BuildInput.h"
 #include "SOPTIX_Options.h"
-
 
 struct SOPTIX_Accel
 {
@@ -30,10 +31,18 @@ struct SOPTIX_Accel
     OptixBuildFlags buildFlags = {} ; 
     OptixAccelBufferSizes accelBufferSizes = {} ;
     size_t compacted_size ;
-    bool   compacted ; 
+    bool                  compacted;
 
-    std::vector<const SOPTIX_BuildInput*> bis ; 
-    std::vector<OptixBuildInput> buildInputs ; 
+    std::vector<const SOPTIX_BuildInput*> bis;
+    std::vector<OptixBuildInput>          buildInputs;
+
+    SOPTIX_Accel(const SOPTIX_Accel&) = delete;
+    SOPTIX_Accel& operator=(const SOPTIX_Accel&) = delete;
+    ~SOPTIX_Accel()
+    {
+        if (buffer)
+            CUDA_CHECK_NOEXCEPT(cudaFree(reinterpret_cast<void*>(buffer)));
+    }
 
     std::string desc() const ;
     static SOPTIX_Accel* Create(OptixDeviceContext& context, const SOPTIX_BuildInput* _bi );  
@@ -148,76 +157,75 @@ inline void SOPTIX_Accel::init( OptixDeviceContext& context, const std::vector<c
                                                buildInputs.size(),
                                                &accelBufferSizes
                                              ) );
-     
 
+    CUstream                      stream = 0;
+    const OptixAccelBuildOptions* accelOptions = &accel_options;
 
-    CUstream stream = 0 ;   
-    const OptixAccelBuildOptions* accelOptions = &accel_options ; 
-
-    CUdeviceptr tempBuffer ;
-    CUDA_CHECK( cudaMalloc(
-                reinterpret_cast<void**>( &tempBuffer ),
-                accelBufferSizes.tempSizeInBytes
-                ) );
+    auto allocate = [](size_t bytes) {
+        void* ptr = nullptr;
+        CUDA_CHECK(cudaMalloc(&ptr, bytes));
+        return std::unique_ptr<void, decltype(&cudaFree)>(ptr, cudaFree);
+    };
+    auto temp = allocate(accelBufferSizes.tempSizeInBytes);
 
     size_t      compactedSizeOffset = roundUp<size_t>( accelBufferSizes.outputSizeInBytes, 8ull );
 
     // expand the outputBuffer size by 8 bytes plus any 8-byte alignment padding
     // to give somewhere to write the emitted property
 
-    CUdeviceptr outputBuffer ;
-    CUDA_CHECK( cudaMalloc(
-                reinterpret_cast<void**>( &outputBuffer),
-                compactedSizeOffset + 8 
-                ) );
-
+    auto        output = allocate(compactedSizeOffset + 8);
+    CUdeviceptr outputBuffer = reinterpret_cast<CUdeviceptr>(output.get());
 
     OptixAccelEmitDesc emitProperty = {};
     emitProperty.type    = OPTIX_PROPERTY_TYPE_COMPACTED_SIZE;
     emitProperty.result  = ( CUdeviceptr )( (char*)outputBuffer + compactedSizeOffset );
-    unsigned numEmittedProperties = 1 ; 
+    unsigned numEmittedProperties = 1;
 
-    if(SOPTIX_Options::Level()>0) std::cout << "-[SOPTIX_Accel::init.optixAccelBuild\n" ; 
+    if (SOPTIX_Options::Level() > 0)
+        std::cout << "-[SOPTIX_Accel::init.optixAccelBuild\n";
 
-    OPTIX_CHECK( optixAccelBuild( context,
-                                  stream,   
-                                  accelOptions,
-                                  buildInputs.data(),
-                                  buildInputs.size(),
-                                  tempBuffer,
-                                  accelBufferSizes.tempSizeInBytes,
-                                  outputBuffer,
-                                  accelBufferSizes.outputSizeInBytes,
-                                  &handle,
-                                  &emitProperty,      
-                                  numEmittedProperties  
-                                  ) );
+    OPTIX_CHECK(optixAccelBuild(context,
+                                stream,
+                                accelOptions,
+                                buildInputs.data(),
+                                buildInputs.size(),
+                                reinterpret_cast<CUdeviceptr>(temp.get()),
+                                accelBufferSizes.tempSizeInBytes,
+                                outputBuffer,
+                                accelBufferSizes.outputSizeInBytes,
+                                &handle,
+                                &emitProperty,
+                                numEmittedProperties));
 
-    if(SOPTIX_Options::Level()>0) std::cout << "-]SOPTIX_Accel::init.optixAccelBuild\n" ; 
+    if (SOPTIX_Options::Level() > 0)
+        std::cout << "-]SOPTIX_Accel::init.optixAccelBuild\n";
 
-    CUDA_CHECK( cudaFree( (void*)tempBuffer ) ); 
+    CUDA_CHECK(cudaFree(temp.get()));
+    temp.release();
 
     CUDA_CHECK( cudaMemcpy( &compacted_size, (void*)emitProperty.result, sizeof(size_t), cudaMemcpyDeviceToHost ) );
 
     if( compacted_size < accelBufferSizes.outputSizeInBytes )
     {
-        compacted = true ; 
-        CUDA_CHECK( cudaMalloc( reinterpret_cast<void**>( &buffer ), compacted_size ) );
+        compacted = true;
+        auto compact = allocate(compacted_size);
 
         // use handle as input and output
-        OPTIX_CHECK( optixAccelCompact( context,
-                                        stream,
-                                        handle,
-                                        buffer,
-                                        compacted_size,
-                                        &handle ) );
+        OPTIX_CHECK(optixAccelCompact(context,
+                                      stream,
+                                      handle,
+                                      reinterpret_cast<CUdeviceptr>(compact.get()),
+                                      compacted_size,
+                                      &handle));
 
-        CUDA_CHECK( cudaFree( (void*)outputBuffer ) );
+        CUDA_CHECK(cudaFree(output.get()));
+        output.release();
+        buffer = reinterpret_cast<CUdeviceptr>(compact.release());
     }
     else
     {
-        compacted = false ; 
-        buffer = outputBuffer ; 
+        compacted = false;
+        buffer = reinterpret_cast<CUdeviceptr>(output.release());
     }
     if(SOPTIX_Options::Level()>0) std::cout << "]SOPTIX_Accel::init\n" ; 
 }

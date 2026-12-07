@@ -21,8 +21,19 @@
 const plog::Severity QOptical::LEVEL = SLOG::EnvLevel("QOptical", "DEBUG");
 #endif
 
-const QOptical* QOptical::INSTANCE = nullptr ; 
+const QOptical* QOptical::INSTANCE = nullptr;
 const QOptical* QOptical::Get(){ return INSTANCE ; }
+
+QOptical::~QOptical()
+{
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+#if !defined(MOCK_TEXTURE) && !defined(MOCK_CUDA)
+    if (buf && buf->d)
+        cudaFree(buf->d);
+    delete buf;
+#endif
+}
 
 QOptical::QOptical(const NP* optical_)
     :
@@ -35,7 +46,6 @@ QOptical::QOptical(const NP* optical_)
 
 void QOptical::init()
 {
-    INSTANCE = this ; 
 
 #if defined(MOCK_TEXTURE) || defined(MOCK_CUDA)
 
@@ -47,6 +57,7 @@ void QOptical::init()
     buf = QBuf<unsigned>::Upload(optical) ; 
     d_optical = (quad*)buf->d ; 
 #endif
+    INSTANCE = this;
 }
 
 

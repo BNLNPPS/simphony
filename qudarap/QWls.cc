@@ -1,5 +1,6 @@
 #include <cassert>
 #include <csignal>
+#include <memory>
 #include <sstream>
 
 #include "scuda.h"
@@ -34,13 +35,31 @@ QWls::QWls
 
 **/
 
-QWls::QWls(const NP *wls_icdf, const NP *mat_map, const NP *time_constants, unsigned hd_factor) :
-    dsrc(wls_icdf->ebyte == 8 ? wls_icdf : nullptr),
-    src(wls_icdf->ebyte == 4 ? wls_icdf : NP::MakeNarrow(dsrc)),
-    tex(MakeWlsTex(src, hd_factor)),
-    wls(MakeInstance(tex, mat_map, time_constants, hd_factor, time_constants->shape[0])),
-    d_wls(QU::UploadArray<qwls>(wls, 1, "QWls::QWls/d_wls"))
+QWls::~QWls()
 {
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+    delete tex;
+    if (wls)
+    {
+        cudaFree(wls->time_constants);
+        cudaFree(wls->material_map);
+    }
+    if (d_wls)
+        cudaFree(d_wls);
+    delete wls;
+    if (dsrc)
+        delete src;
+}
+
+QWls::QWls(const NP* wls_icdf, const NP* mat_map, const NP* time_constants, unsigned hd_factor) :
+    QWls()
+{
+    dsrc = wls_icdf->ebyte == 8 ? wls_icdf : nullptr;
+    src = wls_icdf->ebyte == 4 ? wls_icdf : NP::MakeNarrow(dsrc);
+    tex = MakeWlsTex(src, hd_factor);
+    wls = MakeInstance(tex, mat_map, time_constants, hd_factor, time_constants->shape[0]);
+    d_wls = QU::UploadArray<qwls>(wls, 1, "QWls::QWls/d_wls");
     INSTANCE = this;
 }
 
@@ -71,7 +90,7 @@ QTex<float> *QWls::MakeWlsTex(const NP *src, unsigned hd_factor)
     unsigned nx = nj; // width
 
     bool normalizedCoords = true;
-    QTex<float> *tx = new QTex<float>(nx, ny, src->cvalues<float>(), 'L', normalizedCoords, src);
+    auto tx = std::make_unique<QTex<float>>(nx, ny, src->cvalues<float>(), 'L', normalizedCoords, src);
 
     tx->setHDFactor(hd_factor);
     tx->uploadMeta();
@@ -79,7 +98,7 @@ QTex<float> *QWls::MakeWlsTex(const NP *src, unsigned hd_factor)
     LOG(LEVEL) << " src " << src->desc() << " nx (width) " << nx << " ny (height) " << ny << " tx.HDFactor "
                << tx->getHDFactor();
 
-    return tx;
+    return tx.release();
 }
 
 /**
@@ -99,28 +118,17 @@ qwls *QWls::MakeInstance(const QTex<float> *tex, const NP *mat_map, const NP *ti
     assert(mat_map->uifc == 'i' && mat_map->ebyte == 4);
     assert(time_constants->uifc == 'f' && time_constants->ebyte == 4);
 
-    qwls *w = new qwls;
+    auto w = std::make_unique<qwls>();
     w->wls_tex = tex->texObj;
     w->hd_factor = hd_factor;
     w->num_wls = num_wls;
     w->tex_height = tex->height;
 
-    // Upload material_map to device
-    unsigned num_mat = mat_map->shape[0];
-    int *d_mat_map = nullptr;
-    size_t mat_map_size = num_mat * sizeof(int);
-    QUDA_CHECK(cudaMalloc(reinterpret_cast<void **>(&d_mat_map), mat_map_size));
-    QUDA_CHECK(cudaMemcpy(d_mat_map, mat_map->cvalues<int>(), mat_map_size, cudaMemcpyHostToDevice));
-    w->material_map = d_mat_map;
-
-    // Upload time_constants to device
-    float *d_tc = nullptr;
-    size_t tc_size = num_wls * sizeof(float);
-    QUDA_CHECK(cudaMalloc(reinterpret_cast<void **>(&d_tc), tc_size));
-    QUDA_CHECK(cudaMemcpy(d_tc, time_constants->cvalues<float>(), tc_size, cudaMemcpyHostToDevice));
-    w->time_constants = d_tc;
-
-    return w;
+    std::unique_ptr<int, decltype(&cudaFree)> map(
+        QU::UploadArray(mat_map->cvalues<int>(), mat_map->shape[0], "QWls material map"), cudaFree);
+    w->time_constants = QU::UploadArray(time_constants->cvalues<float>(), num_wls, "QWls time constants");
+    w->material_map = map.release();
+    return w.release();
 }
 
 std::string QWls::desc() const

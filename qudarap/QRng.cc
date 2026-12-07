@@ -110,6 +110,8 @@ void QRng::initMeta()
 
 QRng::~QRng()
 {
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
 }
 
 

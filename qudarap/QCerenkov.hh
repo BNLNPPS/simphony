@@ -16,5 +16,6 @@ struct QUDARAP_API QCerenkov
     qcerenkov* d_cerenkov;
 
     QCerenkov();
+    ~QCerenkov();
     std::string desc() const;
 };

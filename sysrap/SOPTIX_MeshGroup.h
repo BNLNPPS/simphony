@@ -21,6 +21,8 @@ Q: Can see the point of having multiple triangle BuildInputs
 
 **/
 
+#include <memory>
+
 #include "SCUDA_Mesh.h"
 #include "SOPTIX_BuildInput_Mesh.h"
 #include "SOPTIX_Options.h"
@@ -108,8 +110,9 @@ is to facilitate tri/ana integration.
 
 inline SOPTIX_MeshGroup* SOPTIX_MeshGroup::Create( const SMeshGroup* mg )
 {
-    SCUDA_MeshGroup* cmg = SCUDA_MeshGroup::Upload(mg) ; 
-    SOPTIX_MeshGroup* xmg = new SOPTIX_MeshGroup( cmg ); 
+    std::unique_ptr<SCUDA_MeshGroup> cmg(SCUDA_MeshGroup::Upload(mg));
+    SOPTIX_MeshGroup*                xmg = new SOPTIX_MeshGroup(cmg.get());
+    cmg.release();
     return xmg ;  
 }
 

@@ -73,6 +73,12 @@ qdebug* QDebug::MakeInstance()   // static
     return dbg ; 
 }
 
+QDebug::~QDebug()
+{
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+}
+
 QDebug::QDebug()
     :
     dbg(MakeInstance()),

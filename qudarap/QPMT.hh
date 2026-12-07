@@ -12,6 +12,9 @@ QPMT.hh : projecting PMT properties onto device using qpmt.h
 
 **/
 
+#include <cstdlib>
+#include <memory>
+
 #include "plog/Severity.h"
 #include "NPFold.h"
 
@@ -46,39 +49,40 @@ struct QUDARAP_API QPMT
     const NP* src_cecosth ;   // (NUM_PMTCAT, NUM_SAMPLES~9, 2:[costh,value] )
     const NP* src_lcqs ;      // (NUM_LPMT, 2:[cat,qescale])
 
-    const NP* rindex3 ;       // (NUM_PMTCAT*NUM_LAYER*NUM_PROP,  NEN, 2:[energy,value] )
-    const NP* rindex ;
-    const QProp<T>* rindex_prop ;
+    const NP*       rindex3 = nullptr; // (NUM_PMTCAT*NUM_LAYER*NUM_PROP,  NEN, 2:[energy,value] )
+    const NP*       rindex = nullptr;
+    const QProp<T>* rindex_prop = nullptr;
 
-    const NP* qeshape ;
-    const QProp<T>* qeshape_prop ;
+    const NP*       qeshape = nullptr;
+    const QProp<T>* qeshape_prop = nullptr;
 
-    const NP* cetheta ;
-    const QProp<T>* cetheta_prop ;
+    const NP*       cetheta = nullptr;
+    const QProp<T>* cetheta_prop = nullptr;
 
-    const NP* cecosth ;
-    const QProp<T>* cecosth_prop ;
+    const NP*       cecosth = nullptr;
+    const QProp<T>* cecosth_prop = nullptr;
 
-
-    const NP* thickness ;
-    const NP* lcqs ;
+    const NP*  thickness = nullptr;
+    const NP*  lcqs = nullptr;
     const int* i_lcqs ;  // CPU side lpmtid -> lpmtcat 0/1/2
 
 
     const NP* src_s_qeshape ;
     const NP* src_s_qescale ;
 
-    const NP* s_qeshape ;
-    const QProp<T>* s_qeshape_prop ;
+    const NP*       s_qeshape = nullptr;
+    const QProp<T>* s_qeshape_prop = nullptr;
 
-    const NP* s_qescale ;
+    const NP* s_qescale = nullptr;
 
-
-    qpmt<T>* pmt ;
-    qpmt<T>* d_pmt ;
+    qpmt<T>* pmt = nullptr;
+    qpmt<T>* d_pmt = nullptr;
 
     // .h
     QPMT(const NPFold* pf);
+    ~QPMT();
+    QPMT(const QPMT&) = delete;
+    QPMT& operator=(const QPMT&) = delete;
 
     // .cc
     void init();
@@ -112,6 +116,9 @@ struct QUDARAP_API QPMT
 
     NP *pmtcat_scan(int etype, const NP *domain) const;
     NP *spmtid_scan(int etype, const NP *spmtid) const;
+
+  private:
+    QPMT() = default;
 };
 
 
@@ -134,67 +141,82 @@ in SPMT.h is accessible from here.
 
 **/
 
-template<typename T>
-inline QPMT<T>::QPMT(const NPFold* jpmt )
-    :
-    ExecutableName(sproc::ExecutableName()),
-    src_rindex(   jpmt->get("rindex")),
-    src_thickness(jpmt->get("thickness")),
-    src_qeshape(  jpmt->get("qeshape")),
-    src_cetheta(  jpmt->get("cetheta")),
-    src_cecosth(  jpmt->get("cecosth")),
-    src_lcqs(     jpmt->get("lcqs")),
-    rindex3(  NP::MakeCopy3D(src_rindex)),   // make copy and change shape to 3D
-    rindex(   NP::MakeWithType<T>(rindex3)), // adopt template type, potentially narrowing
-    rindex_prop(new QProp<T>(rindex)),
-    qeshape(   NP::MakeWithType<T>(src_qeshape)), // adopt template type, potentially narrowing
-    qeshape_prop(new QProp<T>(qeshape)),
-    cetheta(   NP::MakeWithType<T>(src_cetheta)), // adopt template type, potentially narrowing
-    cetheta_prop(new QProp<T>(cetheta)),
-    cecosth(   NP::MakeWithType<T>(src_cecosth)), // adopt template type, potentially narrowing
-    cecosth_prop(new QProp<T>(cecosth)),
-    thickness(NP::MakeWithType<T>(src_thickness)),
-    lcqs(src_lcqs ? NP::MakeWithType<T>(src_lcqs) : nullptr),
-    i_lcqs( lcqs ? (int*)lcqs->cvalues<T>() : nullptr ),    // CPU side lookup lpmtidx->lpmtcat 0/1/2
-    src_s_qeshape(  jpmt->get("s_qeshape")),
-    src_s_qescale(  jpmt->get("s_qescale")),
-    s_qeshape(   NP::MakeWithType<T>(src_s_qeshape)), // adopt template type, potentially narrowing
-    s_qeshape_prop(new QProp<T>(s_qeshape)),
-    s_qescale(src_s_qescale ? NP::MakeWithType<T>(src_s_qescale) : nullptr),
-    pmt(new qpmt<T>()),                    // host-side qpmt.h instance
-    d_pmt(nullptr)                         // device-side pointer set at upload in init
+template <typename T>
+inline QPMT<T>::QPMT(const NPFold* jpmt) :
+    QPMT()
 {
-    init();
+    static const std::unique_ptr<char, decltype(&std::free)> executable(sproc::_ExecutableName(), std::free);
+    const char*                                              script = std::getenv("OPTICKS_SCRIPT");
+    ExecutableName = script && sproc::StartsWith(executable.get(), "python") ? script : executable.get();
+    src_rindex = jpmt->get("rindex");
+    src_thickness = jpmt->get("thickness");
+    src_qeshape = jpmt->get("qeshape");
+    src_cetheta = jpmt->get("cetheta");
+    src_cecosth = jpmt->get("cecosth");
+    src_lcqs = jpmt->get("lcqs");
+    rindex3 = NP::MakeCopy3D(src_rindex);
+    rindex = NP::MakeWithType<T>(rindex3);
+    // The nested properties publish individually. A failed PMT must leave the previous property available.
+    const QProp<T>* previous_prop = QProp<T>::Get();
+    try
+    {
+        rindex_prop = new QProp<T>(rindex);
+        qeshape = NP::MakeWithType<T>(src_qeshape);
+        qeshape_prop = new QProp<T>(qeshape);
+        cetheta = NP::MakeWithType<T>(src_cetheta);
+        cetheta_prop = new QProp<T>(cetheta);
+        cecosth = NP::MakeWithType<T>(src_cecosth);
+        cecosth_prop = new QProp<T>(cecosth);
+        thickness = NP::MakeWithType<T>(src_thickness);
+        lcqs = src_lcqs ? NP::MakeWithType<T>(src_lcqs) : nullptr;
+        i_lcqs = lcqs ? (int*)lcqs->cvalues<T>() : nullptr;
+        src_s_qeshape = jpmt->get("s_qeshape");
+        src_s_qescale = jpmt->get("s_qescale");
+        s_qeshape = NP::MakeWithType<T>(src_s_qeshape);
+        s_qeshape_prop = new QProp<T>(s_qeshape);
+        s_qescale = src_s_qescale ? NP::MakeWithType<T>(src_s_qescale) : nullptr;
+        pmt = new qpmt<T>();
+        init();
+    }
+    catch (...)
+    {
+        QProp<T>::INSTANCE = previous_prop;
+        throw;
+    }
 }
 
 // init in .cc
 template<typename T>
 inline NPFold* QPMT<T>::serialize() const  // formerly get_fold
 {
-    NPFold* fold = new NPFold ;
+    NPFold* fold = new NPFold;
+    auto    add_copy = [fold](const char* key, const NP* array) {
+        if (array)
+            fold->add(key, array->copy());
+    };
 
-    fold->add("src_thickness", src_thickness );
-    fold->add("src_rindex", src_rindex );
-    fold->add("src_qeshape", src_qeshape );
-    fold->add("src_cetheta", src_cetheta );
-    fold->add("src_cecosth", src_cecosth );
-    fold->add("src_lcqs", src_lcqs );
+    add_copy("src_thickness", src_thickness);
+    add_copy("src_rindex", src_rindex);
+    add_copy("src_qeshape", src_qeshape);
+    add_copy("src_cetheta", src_cetheta);
+    add_copy("src_cecosth", src_cecosth);
+    add_copy("src_lcqs", src_lcqs);
 
-    fold->add("thickness", thickness );
-    fold->add("rindex", rindex );
-    fold->add("qeshape", qeshape );
-    fold->add("cetheta", cetheta );
-    fold->add("cecosth", cecosth );
-    fold->add("lcqs", lcqs );
+    add_copy("thickness", thickness);
+    add_copy("rindex", rindex);
+    add_copy("qeshape", qeshape);
+    add_copy("cetheta", cetheta);
+    add_copy("cecosth", cecosth);
+    add_copy("lcqs", lcqs);
 
-    fold->add("rindex_prop_a", rindex_prop->a );
-    fold->add("qeshape_prop_a", qeshape_prop->a );
-    fold->add("cetheta_prop_a", cetheta_prop->a );
-    fold->add("cecosth_prop_a", cecosth_prop->a );
+    add_copy("rindex_prop_a", rindex_prop->a);
+    add_copy("qeshape_prop_a", qeshape_prop->a);
+    add_copy("cetheta_prop_a", cetheta_prop->a);
+    add_copy("cecosth_prop_a", cecosth_prop->a);
 
-    fold->add("s_qeshape", s_qeshape );
-    fold->add("s_qeshape_prop_a", s_qeshape_prop->a );
-    fold->add("s_qescale", s_qescale );
+    add_copy("s_qeshape", s_qeshape);
+    add_copy("s_qeshape_prop_a", s_qeshape_prop->a);
+    add_copy("s_qescale", s_qescale);
 
     return fold ;
 }
@@ -205,24 +227,23 @@ inline std::string QPMT<T>::desc() const
     int w = 30 ;
     std::stringstream ss ;
     ss
-       << "QPMT::desc"
-       << std::endl
-       << std::setw(w) << "rindex "    << rindex->sstr() << std::endl
-       << std::setw(w) << "qeshape " << qeshape->sstr() << std::endl
-       << std::setw(w) << "cetheta " << cetheta->sstr() << std::endl
-       << std::setw(w) << "cecosth " << cecosth->sstr() << std::endl
-       << std::setw(w) << "thickness " << thickness->sstr() << std::endl
-       << std::setw(w) << "lcqs " << lcqs->sstr() << std::endl
-       << std::setw(w) << "s_qeshape " << s_qeshape->sstr() << std::endl
-       << std::setw(w) << "s_qescale " << s_qescale->sstr() << std::endl
-       << std::setw(w) << " pmt.rindex_prop " << pmt->rindex_prop  << std::endl
-       << std::setw(w) << " pmt.qeshape_prop " << pmt->qeshape_prop  << std::endl
-       << std::setw(w) << " pmt.cetheta_prop " << pmt->cetheta_prop  << std::endl
-       << std::setw(w) << " pmt.cecosth_prop " << pmt->cecosth_prop  << std::endl
-       << std::setw(w) << " pmt.thickness " << pmt->thickness  << std::endl
-       << std::setw(w) << " pmt.lcqs " << pmt->lcqs  << std::endl
-       << std::setw(w) << " d_pmt " << d_pmt   << std::endl
-       ;
+        << "QPMT::desc"
+        << std::endl
+        << std::setw(w) << "rindex " << rindex->sstr() << std::endl
+        << std::setw(w) << "qeshape " << qeshape->sstr() << std::endl
+        << std::setw(w) << "cetheta " << cetheta->sstr() << std::endl
+        << std::setw(w) << "cecosth " << cecosth->sstr() << std::endl
+        << std::setw(w) << "thickness " << thickness->sstr() << std::endl
+        << std::setw(w) << "lcqs " << NP::Brief(lcqs) << std::endl
+        << std::setw(w) << "s_qeshape " << s_qeshape->sstr() << std::endl
+        << std::setw(w) << "s_qescale " << NP::Brief(s_qescale) << std::endl
+        << std::setw(w) << " pmt.rindex_prop " << pmt->rindex_prop << std::endl
+        << std::setw(w) << " pmt.qeshape_prop " << pmt->qeshape_prop << std::endl
+        << std::setw(w) << " pmt.cetheta_prop " << pmt->cetheta_prop << std::endl
+        << std::setw(w) << " pmt.cecosth_prop " << pmt->cecosth_prop << std::endl
+        << std::setw(w) << " pmt.thickness " << pmt->thickness << std::endl
+        << std::setw(w) << " pmt.lcqs " << pmt->lcqs << std::endl
+        << std::setw(w) << " d_pmt " << d_pmt << std::endl;
     std::string s = ss.str();
     return s ;
 }

@@ -189,13 +189,26 @@ Params* Params::d_param = nullptr ;
 
 void Params::device_alloc()
 {
-    CUDA_CHECK( cudaMalloc( reinterpret_cast<void**>( &d_param ), sizeof( Params ) ) );
-    assert( d_param );
+    AllocateDevice();
 }
+
+Params* Params::AllocateDevice()
+{
+    Params* allocation = nullptr;
+    CUDA_CHECK(cudaMalloc(&allocation, sizeof(Params)));
+    d_param = allocation;
+    return allocation;
+}
+
 void Params::upload()
 {
-    assert( d_param );
-    CUDA_CHECK( cudaMemcpy( reinterpret_cast<void*>( d_param ), this, sizeof( Params ), cudaMemcpyHostToDevice) );
+    upload(d_param);
+}
+
+void Params::upload(Params* destination)
+{
+    assert(destination);
+    CUDA_CHECK(cudaMemcpy(destination, this, sizeof(Params), cudaMemcpyHostToDevice));
 }
 
 #endif

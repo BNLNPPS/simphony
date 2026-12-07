@@ -14,7 +14,8 @@ struct QUDARAP_API QBase
 
     static qbase* MakeInstance();
 
-    QBase();  
+    QBase();
+    ~QBase();
     void init(); 
     std::string desc() const ; 
 

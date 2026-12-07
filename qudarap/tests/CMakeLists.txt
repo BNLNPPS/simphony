@@ -15,6 +15,8 @@ set(TEST_SOURCES
    QEvt_Lifecycle_Test.cc
    QSimCreateTest.cc 
    QUTest.cc
+   QTexRecoveryTest.cc
+   QComponentRegistryTest.cc
    qbnd_boundary_lookup_test.cc
    QSim_MaterialCarryTest.cc
    QMultiFilmTest.cc
@@ -84,6 +86,10 @@ foreach(SRC ${TEST_SOURCES})
     get_filename_component(TGT ${SRC} NAME_WE)
     add_executable(${TGT} ${SRC})
     target_link_libraries(${TGT} QUDARap CUDA::cudart)
+
+    if(TGT STREQUAL QComponentRegistryTest)
+        target_link_libraries(${TGT} ${CMAKE_DL_LIBS})
+    endif()
 
     if(TGT STREQUAL QSim_MaterialCarryTest OR TGT STREQUAL QScintGenerateTest)
         target_compile_definitions(${TGT} PRIVATE MOCK_CUDA MOCK_CURAND)

@@ -1,6 +1,6 @@
-#include <sstream>
 #include <csignal>
-
+#include <memory>
+#include <sstream>
 
 #include "qrng.h"
 
@@ -21,10 +21,9 @@
 
 #include "qscint.h"
 
+const plog::Severity QScint::LEVEL = SLOG::EnvLevel("QScint", "DEBUG");
 
-const plog::Severity QScint::LEVEL = SLOG::EnvLevel("QScint", "DEBUG"); 
-
-const QScint* QScint::INSTANCE = nullptr ; 
+const QScint* QScint::INSTANCE = nullptr;
 const QScint* QScint::Get(){ return INSTANCE ;  }
 
 /**
@@ -36,17 +35,28 @@ QScint::QScint
 
 **/
 
-QScint::QScint(const NP* icdf, unsigned hd_factor )
-    :
-    dsrc(icdf->ebyte == 8 ? icdf : nullptr),
-    src( icdf->ebyte == 4 ? icdf : NP::MakeNarrow(dsrc) ), 
-    tex(MakeScintTex(src, hd_factor)),
-    scint(MakeInstance(tex)),
-    d_scint(QU::UploadArray<qscint>(scint, 1, "QScint::QScint/d_scint"))
+QScint::~QScint()
 {
-    INSTANCE = this ; 
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+    if (d_scint)
+        cudaFree(d_scint);
+    delete tex;
+    delete scint;
+    if (dsrc)
+        delete src;
 }
 
+QScint::QScint(const NP* icdf, unsigned hd_factor) :
+    QScint()
+{
+    dsrc = icdf->ebyte == 8 ? icdf : nullptr;
+    src = icdf->ebyte == 4 ? icdf : NP::MakeNarrow(dsrc);
+    tex = MakeScintTex(src, hd_factor);
+    scint = MakeInstance(tex);
+    d_scint = QU::UploadArray<qscint>(scint, 1, "QScint::QScint/d_scint");
+    INSTANCE = this;
+}
 
 qscint* QScint::MakeInstance(const QTex<float>* tex) // static 
 {
@@ -91,21 +101,20 @@ QTex<float>* QScint::MakeScintTex(const NP* src, unsigned hd_factor )  // static
     unsigned nk = src->shape[2]; 
 
     bool src_expect = src->uifc == 'f' && src->ebyte == 4 && ( ni == 1 || ni == 3 ) && nj == 4096 && nk == 1  ;
-    assert( src_expect ); 
-    if(!src_expect) std::raise(SIGINT); 
+    assert(src_expect);
+    if (!src_expect)
+        std::raise(SIGINT);
 
+    unsigned ny = ni; // height : 1 or 3  (3 is primitive multi-resolution for improved tail resolution)
+    unsigned nx = nj; // width
 
-    unsigned ny = ni ; // height : 1 or 3  (3 is primitive multi-resolution for improved tail resolution) 
-    unsigned nx = nj ; // width 
-  
+    bool qscint_disable_interpolation = ssys::getenvbool("QSCINT_DISABLE_INTERPOLATION");
+    char filterMode = qscint_disable_interpolation ? 'P' : 'L';
 
-    bool qscint_disable_interpolation = ssys::getenvbool("QSCINT_DISABLE_INTERPOLATION"); 
-    char filterMode = qscint_disable_interpolation ? 'P' : 'L' ; 
+    LOG_IF(fatal, qscint_disable_interpolation) << "QSCINT_DISABLE_INTERPOLATION active using filterMode " << filterMode;
 
-    LOG_IF(fatal, qscint_disable_interpolation) << "QSCINT_DISABLE_INTERPOLATION active using filterMode " << filterMode ; 
-
-    bool normalizedCoords = true ; 
-    QTex<float>* tx = new QTex<float>(nx, ny, src->cvalues<float>(), filterMode, normalizedCoords, src ) ; 
+    bool normalizedCoords = true;
+    auto tx = std::make_unique<QTex<float>>(nx, ny, src->cvalues<float>(), filterMode, normalizedCoords, src);
 
     tx->setHDFactor(hd_factor); 
     tx->uploadMeta(); 
@@ -119,7 +128,7 @@ QTex<float>* QScint::MakeScintTex(const NP* src, unsigned hd_factor )  // static
         << " tx.normalizedCoords " << tx->getNormalizedCoords()
         ;
 
-    return tx ; 
+    return tx.release();
 }
 
 extern "C" void QScint_check(dim3 numBlocks, dim3 threadsPerBlock, unsigned width, unsigned height  ); 

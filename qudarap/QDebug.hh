@@ -24,12 +24,13 @@ struct qdebug ;
 
 struct QUDARAP_API QDebug
 {
-    static const plog::Severity LEVEL ; 
-    static const QDebug* INSTANCE ; 
-    static const QDebug* Get(); 
-    static qdebug* MakeInstance(); 
+    static const plog::Severity LEVEL;
+    static const QDebug*        INSTANCE;
+    static const QDebug* Get();
+    static qdebug* MakeInstance();
 
-    QDebug(); 
+    QDebug();
+    ~QDebug();
 
     qdebug*      dbg ; 
     qdebug*      d_dbg ;

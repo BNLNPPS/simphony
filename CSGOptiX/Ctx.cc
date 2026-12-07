@@ -1,7 +1,8 @@
 
-#include <iostream>
-#include <iomanip>
 #include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
 
 #include "Ctx.h"
 
@@ -51,7 +52,8 @@ Ctx::Ctx()
     CUDA_CHECK(cudaFree( 0 ) ); 
 
     CUcontext cuCtx = 0;  // zero means take the current context
-    OPTIX_CHECK( optixInit() );
+    static std::once_flag optix_initialized;
+    std::call_once(optix_initialized, [] { OPTIX_CHECK(optixInit()); });
     OptixDeviceContextOptions options = {};
     options.logCallbackFunction       = &Ctx::log_cb;
     options.logCallbackLevel          = 4;

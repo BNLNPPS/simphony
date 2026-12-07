@@ -387,7 +387,15 @@ CSGOptiX::CSGOptiX(const CSGFoundry* foundry_) :
     sim(QSim::Get()),
     qev(sim == nullptr ? nullptr : sim->qev) // QEvt
 {
-    init();
+    try
+    {
+        init();
+    }
+    catch (...)
+    {
+        destroy();
+        throw;
+    }
 }
 
 void CSGOptiX::init()
@@ -527,7 +535,7 @@ void CSGOptiX::initStack()
 
 void CSGOptiX::initParams()
 {
-    params->device_alloc();
+    device_params = Params::AllocateDevice();
 }
 
 /**
@@ -656,7 +664,18 @@ void CSGOptiX::destroy()
 {
     LOG(LEVEL);
     delete sbt ;
+    sbt = nullptr;
     delete pip ;
+    pip = nullptr;
+    if (device_params)
+    {
+        if (Params::d_param == device_params)
+            Params::d_param = nullptr;
+        CUDA_CHECK_NOEXCEPT(cudaFree(device_params));
+        device_params = nullptr;
+    }
+    delete params;
+    params = nullptr;
 }
 
 
@@ -973,7 +992,7 @@ void CSGOptiX::prepareParam()
         case SRG_SIMULATE : prepareParamSimulate() ; break ;
     }
 
-    params->upload();
+    params->upload(device_params);
     LOG_IF(level, !flight) << params->detail();
 }
 
@@ -1045,7 +1064,7 @@ double CSGOptiX::launch()
 
     if(DEBUG_SKIP_LAUNCH == false)
     {
-        CUdeviceptr d_param = (CUdeviceptr)Params::d_param ; ;
+        CUdeviceptr d_param = reinterpret_cast<CUdeviceptr>(device_params);
         assert( d_param && "must alloc and upload params before launch");
 
         //cudaStream_t stream = SMgr::Stream();
