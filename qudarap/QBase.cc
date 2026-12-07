@@ -28,6 +28,12 @@ qbase* QBase::MakeInstance() // static
     return base ;
 }
 
+QBase::~QBase()
+{
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+}
+
 QBase::QBase()
     :
     base(MakeInstance()),

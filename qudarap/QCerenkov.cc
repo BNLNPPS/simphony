@@ -34,6 +34,12 @@ qcerenkov* QCerenkov::MakeInstance() // static
     return ck;
 }
 
+QCerenkov::~QCerenkov()
+{
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+}
+
 QCerenkov::QCerenkov() :
     cerenkov(MakeInstance()),
     d_cerenkov(QU::UploadArray<qcerenkov>(cerenkov, 1, "QCerenkov::QCerenkov/d_cerenkov.0"))

@@ -6,11 +6,15 @@
 #include <string>
 
 #include "NPFold.h"
+#include "QBase.hh"
 #include "QBnd.hh"
+#include "QCerenkov.hh"
+#include "QDebug.hh"
 #include "QMultiFilm.hh"
 #include "QOptical.hh"
 #include "QPMT.hh"
 #include "QProp.hh"
+#include "QRng.hh"
 #include "QScint.hh"
 #include "QUDA_CHECK.h"
 #include "QWls.hh"
@@ -48,6 +52,9 @@ void check_registry(const char* name, Args... args)
 
 void check_components()
 {
+    check_registry<QBase>("QBase");
+    check_registry<QRng>("QRng");
+
     NP optical("<u4", {4, 4});
     check_registry<QOptical>("QOptical", &optical);
     QOptical uploaded(&optical);
@@ -57,6 +64,10 @@ void check_components()
     input.set_meta<float>("domain_step", 1.f);
     input.set_meta<float>("domain_range", 1.f);
     check_registry<QBnd>("QBnd", &input);
+    QBnd  boundary(&input);
+    QBase base;
+    check_registry<QDebug>("QDebug");
+    check_registry<QCerenkov>("QCerenkov");
 
     NP icdf("<f4", {3, 4096, 1});
     NP material_map("<i4", {1});
