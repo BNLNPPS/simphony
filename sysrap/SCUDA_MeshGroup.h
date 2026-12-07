@@ -6,8 +6,9 @@ SCUDA_MeshGroup.h : collect vectors of NP from each SMeshGroup sub, upload toget
 
 **/
 
-#include "SMeshGroup.h"
 #include "SCU_BufferView.h"
+#include "SMesh.h"
+#include "SMeshGroup.h"
 
 struct SCUDA_MeshGroup
 {
@@ -21,13 +22,22 @@ struct SCUDA_MeshGroup
 
     SCU_BufferView<float> vtx = {} ;
     SCU_BufferView<float> nrm = {} ;
-    SCU_BufferView<int>   idx = {} ; 
+    SCU_BufferView<int>   idx = {};
 
-    size_t num_part() const ; 
-    void free(); 
-    std::string desc() const ; 
+    size_t num_part() const;
+    void free() noexcept;
+    std::string desc() const;
 
-    SCUDA_MeshGroup(const SMeshGroup* mg ) ; 
+    SCUDA_MeshGroup(const SMeshGroup* mg);
+    SCUDA_MeshGroup(const SCUDA_MeshGroup&) = delete;
+    SCUDA_MeshGroup& operator=(const SCUDA_MeshGroup&) = delete;
+    ~SCUDA_MeshGroup()
+    {
+        free();
+    }
+
+  private:
+    SCUDA_MeshGroup() = default;
 }; 
 
 inline SCUDA_MeshGroup* SCUDA_MeshGroup::Upload( const SMeshGroup* mg ) // static
@@ -37,10 +47,10 @@ inline SCUDA_MeshGroup* SCUDA_MeshGroup::Upload( const SMeshGroup* mg ) // stati
 
 inline size_t SCUDA_MeshGroup::num_part() const 
 {
-    return vtx.num_part(); 
-} 
+    return vtx.num_part();
+}
 
-inline void SCUDA_MeshGroup::free()
+inline void SCUDA_MeshGroup::free() noexcept
 {
     vtx.free(); 
     nrm.free(); 
@@ -59,8 +69,8 @@ inline std::string SCUDA_MeshGroup::desc() const
     return str ; 
 }
 
-
-inline SCUDA_MeshGroup::SCUDA_MeshGroup(const SMeshGroup* mg )
+inline SCUDA_MeshGroup::SCUDA_MeshGroup(const SMeshGroup* mg) :
+    SCUDA_MeshGroup() // Run the destructor even if one of the uploads throws.
 {
     int num_sub = mg->subs.size() ; 
     for(int i=0 ; i < num_sub ; i++)

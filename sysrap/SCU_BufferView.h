@@ -19,6 +19,8 @@ with and without padding
 template <typename T>
 struct SCU_BufferView
 {
+    void free() noexcept;
+
     T* data = nullptr ; 
     std::vector<size_t> item ;   // HMM "value" more appropriate 
 
@@ -38,7 +40,6 @@ struct SCU_BufferView
 
     T* _pointer(size_t part) const ; 
     CUdeviceptr pointer(size_t part) const ; 
-    void free() ; 
 
     std::string desc() const ; 
     std::string descItem() const ; 
@@ -240,9 +241,10 @@ SCU_BufferView::free
 **/
 
 template <typename T>
-inline void SCU_BufferView<T>::free()
+inline void SCU_BufferView<T>::free() noexcept
 {
-    CUDA_CHECK( cudaFree( reinterpret_cast<void*>( data) ) );
+    if (data)
+        CUDA_CHECK_NOEXCEPT(cudaFree(data));
     data = nullptr ; 
     item.clear(); 
 }
