@@ -11,9 +11,7 @@ detector geometries, offloads optical photon propagation to NVIDIA GPUs, and
 provides example applications for Cerenkov, scintillation, torch-driven, and
 file-driven photon transport studies.
 
-The project builds on Simon Blyth's original
-[Opticks](https://simoncblyth.bitbucket.io/opticks/) work and adapts that
-approach for current OptiX- and Geant4-based simulation workflows.
+Simphony began as a fork of Simon Blyth's [Opticks](https://simoncblyth.bitbucket.io/opticks/).
 
 ## Quick start
 
@@ -82,10 +80,13 @@ docker run --rm --gpus all ghcr.io/bnlnpps/simphony simg4ox -g tests/geom/raindr
 apptainer exec --nv docker://ghcr.io/bnlnpps/simphony simg4ox -g /workspaces/simphony/tests/geom/raindrop.gdml -m /workspaces/simphony/tests/run.mac
 ```
 
-These commands use `simg4ox`'s default serial Geant4 run manager. The published
-images include multithreaded Geant4. Use `tests/run_mt.mac` and add
-`--threads N` to run events on `N` Geant4 CPU workers. For GPU selection in
-builds from this checkout, see [how events are dispatched](docs/architecture.md#how-cpu-threads-and-gpus-share-events).
+These commands track the same torch photons in serial Geant4 and on the GPU.
+With a multithreaded Geant4 build, replace `run.mac` with `run_mt.mac` in the
+macro path and add `--threads 4` for four CPU workers. Add `--gpu-dispatch threads`
+to let those workers queue events for the visible GPUs. See [GPU dispatch](docs/inputs-outputs.md#gpu-dispatch)
+for backend and device selection.
+
+The published images include multithreaded Geant4. See [how events are dispatched](docs/architecture.md#how-cpu-threads-and-gpus-share-events) for the default scheduling behavior.
 
 ### Install with Spack
 

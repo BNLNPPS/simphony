@@ -300,7 +300,7 @@ struct SYSRAP_API SEventConfig
     static std::string DescEventMode() ;
     static std::string DescEventModeCheck() ;
 
-    static void SetIntegrationMode(int mode);   // IntegrationMode configures the integration of Opticks and Framework
+    static void SetIntegrationMode(int mode);     // Select GPU and CPU simulation paths for framework integration.
     static void SetEventMode(const char* mode);   // EventMode configures what will be persisted, ie what is in the SEvt
     static void SetRunningMode(const char* mode); // RunningMode configures how running is done, eg Default/DefaultSaveG4State/RerunG4State/Torch
     static void SetTorch(const storch& torch);

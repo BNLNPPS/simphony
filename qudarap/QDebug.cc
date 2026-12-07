@@ -1,4 +1,6 @@
+#include "SGpuWorkerLocal.hh"
 #include <cuda_runtime.h>
+#include <memory>
 
 #include <sstream>
 
@@ -19,9 +21,12 @@
 #include "QU.hh"
 #include "SLOG.hh"
 
-const plog::Severity QDebug::LEVEL = SLOG::EnvLevel("QDebug", "DEBUG") ; 
-const QDebug* QDebug::INSTANCE = nullptr ; 
-const QDebug* QDebug::Get(){ return INSTANCE ; }
+const plog::Severity QDebug::LEVEL = SLOG::EnvLevel("QDebug", "DEBUG");
+const QDebug*        QDebug::INSTANCE = nullptr;
+const QDebug* QDebug::Get()
+{
+    return SGpuWorkerLocal::get<QDebug>(INSTANCE);
+}
 
 /**
 QDebug::MakeInstance
@@ -33,7 +38,7 @@ qdebug.h contains miscellaneous used by fill_state testing
 
 qdebug* QDebug::MakeInstance()   // static
 {
-    qdebug* dbg = new qdebug;
+    auto dbg = std::make_unique<qdebug>();
 
     float cosTheta = 0.5f;
     dbg->wavelength = 500.f;
@@ -68,23 +73,26 @@ qdebug* QDebug::MakeInstance()   // static
          << " TO FIX THIS YOU PROBABLY NEED TO RERUN THE GEOMETRY CONVERSION TO UPDATE THE PERSISTED SSim IN CSGFoundry/SSim "
          ;
 
-    scerenkov::FillGenstep( cerenkov_gs, cerenkov_matline, 100, dump ); 
+    scerenkov::FillGenstep(cerenkov_gs, cerenkov_matline, 100, dump);
 
-    return dbg ; 
+    return dbg.release();
 }
 
 QDebug::~QDebug()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QDebug>(INSTANCE) = nullptr;
+    delete dbg;
 }
 
-QDebug::QDebug()
-    :
-    dbg(MakeInstance()),
-    d_dbg(QU::UploadArray<qdebug>(dbg, 1, "QDebug::QDebug/d_dbg" ))
+QDebug::QDebug() :
+    dbg(nullptr),
+    d_dbg(nullptr)
 {
-    INSTANCE = this ; 
+    std::unique_ptr<qdebug> owner(MakeInstance());
+    d_dbg = QU::UploadArray<qdebug>(owner.get(), 1, "QDebug::QDebug/d_dbg");
+    dbg = owner.release();
+    SGpuWorkerLocal::get<QDebug>(INSTANCE) = this;
     LOG(LEVEL) << desc() ; 
 }
 

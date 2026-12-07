@@ -1,10 +1,9 @@
 #!/usr/bin/env python
 """
-photon_history_summary.py : Debug analysis of opticks GPU simulation output
-=================================================================
+Analyze photon histories from Simphony GPU events.
 
 Reads photon.npy plus optional hit.npy, inphoton.npy, record.npy, and
-seq.npy from an opticks event folder and prints summary tables for debugging.
+seq.npy from an event folder and prints summary tables for debugging.
 
 Set JSON event.event_mode to HitPhoton for photon/hit summaries, HitPhotonSeq
 when seq.npy is needed without full records, or DebugLite/DebugHeavy when
@@ -12,10 +11,10 @@ record.npy step traces are needed.
 
 Usage::
 
-    python optiphy/ana/photon_history_summary.py /tmp/MISSING_USER/opticks/GEOM/GEOM/GPUPhotonSourceMinimal/ALL0/A000
+    python optiphy/ana/photon_history_summary.py ./ALL0/A000
 
     # or just the parent (auto-selects A000):
-    python optiphy/ana/photon_history_summary.py /tmp/MISSING_USER/opticks/GEOM/GEOM/GPUPhotonSourceMinimal/ALL0
+    python optiphy/ana/photon_history_summary.py ./ALL0
 
     # show per-photon detail for first 20 photons:
     python optiphy/ana/photon_history_summary.py <path> --detail 20
@@ -166,7 +165,7 @@ def count_record_steps(record):
 
 
 def load_event(path):
-    """Load arrays from an opticks event folder. Returns dict of arrays."""
+    """Load arrays from a GPU event folder. Returns dict of arrays."""
     arrays = {}
     names = ["photon", "hit", "inphoton", "record", "seq", "genstep", "domain"]
     for name in names:
@@ -498,9 +497,7 @@ def print_lost_photons(arrays, pf, hitmask):
 
 
 def expected_output_path(executable="GPUPhotonSourceMinimal"):
-    """Compute the expected opticks output path from environment variables.
-
-    Opticks saves output to:
+    """Locate older outputs that use the upstream directory layout.
         $TMP/GEOM/$GEOM/$ExecutableName/ALL0/A000/
 
     Where:
@@ -517,29 +514,14 @@ def expected_output_path(executable="GPUPhotonSourceMinimal"):
 
 
 def print_output_path_help():
-    """Print where opticks writes output files."""
+    """Show where to find current and legacy GPU event outputs."""
     print("OUTPUT FILE LOCATION")
     print("=" * 70)
     print()
-    print("Opticks saves .npy arrays to:")
+    print("Look under event.output_dir from the run's JSON configuration.")
+    print("With default directory settings, the first GPU event is in ./ALL0/A000/.")
     print()
-    print("    $TMP/GEOM/$GEOM/<ExecutableName>/ALL0/A000/")
-    print()
-    tmp = os.environ.get("TMP")
-    if tmp is None:
-        user = os.environ.get("USER", "MISSING_USER")
-        tmp = f"/tmp/{user}/opticks"
-        print(f"    $TMP  is not set, defaults to: {tmp}")
-    else:
-        print(f"    $TMP  = {tmp}")
-    geom = os.environ.get("GEOM")
-    if geom is None:
-        print(f"    $GEOM is not set, defaults to: GEOM")
-        geom = "GEOM"
-    else:
-        print(f"    $GEOM = {geom}")
-    print()
-    print("For common executables, the expected paths are:")
+    print("For data saved with the legacy layout, also check:")
     print()
     for exe in ("GPUPhotonSourceMinimal", "GPUPhotonFileSource"):
         p = expected_output_path(exe)
@@ -550,11 +532,11 @@ def print_output_path_help():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Opticks GPU simulation output analysis",
+        description="Analyze Simphony GPU photon histories",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument("path", help="Path to opticks event folder (containing photon.npy)")
+    parser.add_argument("path", help="GPU event folder containing photon.npy, or its parent")
     parser.add_argument("--detail", type=int, metavar="N", default=0,
                         help="Show per-photon detail for first N photons")
     parser.add_argument("--trace", type=str, metavar="I,J,...", default=None,

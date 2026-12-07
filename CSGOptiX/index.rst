@@ -10,6 +10,8 @@ TODO
 3D render scripts using the OptiX CSG/CSGOptiX machinery
 -----------------------------------------------------------
 
+These notes describe the upstream rendering scripts and their original paths.
+
 cxr.sh
     script that runs the CSGOptiXRenderTest executable
     this is a basis script that most of the below scripts invoke after setting controlling envvars 

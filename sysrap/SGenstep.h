@@ -68,6 +68,7 @@ struct SYSRAP_API SGenstep
 
     static const quad6& GetGenstep(const NP* gs, unsigned gs_idx );
     static size_t GetGenstepSlices(std::vector<sslice>& slice, const NP* gs, size_t max_slot );
+    static size_t GetGenstepSlices(std::vector<sslice>& slice, const NP* gs, size_t max_slot, size_t max_genstep);
     static void CheckGenstepSlices(const std::vector<sslice>& slice, const NP* gs, size_t max_slot );
 
     static int GetGencode( const quad6* qq, unsigned gs_idx  );
@@ -237,7 +238,7 @@ SGenstep::GetGenstepSlices
 --------------------------
 
 Populates the genstep slice vector with gs[start:stop] slices
-that do not exceed max_slot for the total number of photons.
+that fit both the photon slots and the genstep buffer for a launch.
 A genstep must fit in one slice.
 
 The third argument *max_slot* was formerly incorrectly named *max_photon*,
@@ -249,67 +250,37 @@ to how the work needed to be sliced, not the arbitrary and very large
 
 inline size_t SGenstep::GetGenstepSlices(std::vector<sslice>& slice, const NP* gs, size_t max_slot )
 {
+    return GetGenstepSlices(slice, gs, max_slot, std::numeric_limits<size_t>::max());
+}
+
+inline size_t SGenstep::GetGenstepSlices(std::vector<sslice>& slice, const NP* gs, size_t max_slot, size_t max_genstep)
+{
     Check(gs);
-    int num_gs = gs ? gs->shape[0] : 0 ;
-    const quad6* qq = gs ? (quad6*)gs->cvalues<float>() : nullptr ;
+    const size_t num_gs = gs ? gs->shape[0] : 0;
+    if (num_gs && max_genstep == 0)
+        throw std::length_error("The launch has zero genstep capacity");
 
-    sslice sl = {};
-
-    sl.gs_start = 0 ;   // gs index starting the slice
-    sl.gs_stop = 0 ;    // gs index stopping the slice, ie one beyond the last index, python style gs[start:stop]
-    sl.ph_offset = 0 ;  // total photons before the start of this slice
-    sl.ph_count = 0 ;   // total photons within this slice
-
-
-    size_t tot_ph = 0 ;
-
-    bool extend_slice = false ;
-
-    for(int i=0 ; i < num_gs ; i++)
+    const auto* qq = gs ? reinterpret_cast<const quad6*>(gs->bytes()) : nullptr;
+    sslice      sl{};
+    size_t      tot_ph = 0;
+    for (size_t i = 0; i < num_gs; ++i)
     {
-        bool last_gs = i == num_gs - 1;
-
-        const quad6& q = qq[i] ;
-        size_t num_ph = GetNumPhoton(q);
-
+        const size_t num_ph = GetNumPhoton(qq[i]);
         if (num_ph > max_slot)
             throw std::length_error("Genstep " + std::to_string(i) + " has " + std::to_string(num_ph) +
                                     " photons but the launch has only " + std::to_string(max_slot) + " slots");
 
-        tot_ph += num_ph ;
-
-        extend_slice = num_ph <= max_slot - sl.ph_count;
-
-        if(0) std::cout
-            << "SGenstep::GetGenstepSlices"
-            << " i " << std::setw(4) << i
-            << " sl.ph_count " << std::setw(7) << sl.ph_count
-            << " num_ph " << std::setw(7) << num_ph
-            << " max_slot " << std::setw(7) << max_slot
-            << " cand  " << std::setw(7) << num_ph
-            << " extend_slice " << ( extend_slice ? "YES" : "NO " )
-            << " last_gs " << ( last_gs ? "YES" : "NO " )
-            << "\n"
-            ;
-
-        if(extend_slice)  // genstep fits within limit
+        if (sl.gs_stop - sl.gs_start == max_genstep || num_ph > max_slot - sl.ph_count)
         {
-            sl.gs_stop = i+1 ;
-            sl.ph_count += num_ph ;
+            slice.push_back(sl);
+            sl = {i, i, tot_ph, 0};
         }
-        else  // genstep does not fit, so close slice and start another
-        {
-            sl.gs_stop = i ;
-            slice.push_back(sl) ;
-
-            sl.ph_count = 0 ;          // back to zero
-            sl.ph_count += num_ph ;
-            sl.gs_start = i ;
-            sl.gs_stop = i+1 ;
-        }
-        if(last_gs) slice.push_back(sl) ;
+        sl.gs_stop = i + 1;
+        sl.ph_count += num_ph;
+        tot_ph += num_ph;
     }
-    sslice::SetOffset(slice);
+    if (num_gs)
+        slice.push_back(sl);
 
     CheckGenstepSlices(slice, gs, max_slot);
 

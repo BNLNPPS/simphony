@@ -215,9 +215,9 @@ extern "C" void QEvt_count_genstep_photons_and_fill_seed_buffer(sevent* evt )
     printf("//QEvt_count_genstep_photons_and_fill_seed_buffer evt.num_genstep %zu evt.num_seed %zu evt.max_photon %zu \n", evt->num_genstep, evt->num_seed, evt->max_photon );
 #endif
 
-    bool expect_seed =  evt->seed && evt->num_seed > 0 ;
-    if(!expect_seed) printf("//QEvt_count_genstep_photons_and_fill_seed_buffer  evt.seed %s  evt.num_seed %zu \n",  (evt->seed ? "YES" : "NO " ), evt->num_seed );
-    assert( expect_seed );
+    if (num_seed == 0)
+        return;
+    assert(evt->seed);
 
     bool num_seed_ok = evt->num_seed <= evt->max_photon ;
 

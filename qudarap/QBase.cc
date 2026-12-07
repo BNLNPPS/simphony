@@ -1,5 +1,7 @@
-#include <sstream>
+#include "SGpuWorkerLocal.hh"
 #include <limits>
+#include <memory>
+#include <sstream>
 
 #include "ssys.h"
 
@@ -19,7 +21,10 @@ const plog::Severity QBase::LEVEL = SLOG::EnvLevel("QBase", "DEBUG");
 #endif
 
 const QBase* QBase::INSTANCE = nullptr ;
-const QBase* QBase::Get(){ return INSTANCE ; }
+const QBase* QBase::Get()
+{
+    return SGpuWorkerLocal::get<QBase>(INSTANCE);
+}
 
 qbase* QBase::MakeInstance() // static
 {
@@ -30,8 +35,9 @@ qbase* QBase::MakeInstance() // static
 
 QBase::~QBase()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QBase>(INSTANCE) = nullptr;
+    delete base;
 }
 
 QBase::QBase()
@@ -39,7 +45,9 @@ QBase::QBase()
     base(MakeInstance()),
     d_base(nullptr)
 {
+    std::unique_ptr<qbase> owner(base);
     init();
+    owner.release();
 }
 
 /**
@@ -59,7 +67,6 @@ Tried changing the visible devices but seems to make no difference::
 
 void QBase::init()
 {
-    INSTANCE = this ;
 
 #if defined(MOCK_CURAND) || defined(MOCK_CUDA)
     d_base = base ;
@@ -68,8 +75,7 @@ void QBase::init()
     d_base = QU::UploadArray<qbase>(base,1, "QBase::init/d_base") ;
     LOG(LEVEL) << "] QU::UploadArray : takes ~0.25-0.3s : appearing in analog timings as it is first GPU contact " ;
 #endif
-
-
+    SGpuWorkerLocal::get<QBase>(INSTANCE) = this;
 }
 
 std::string QBase::desc() const

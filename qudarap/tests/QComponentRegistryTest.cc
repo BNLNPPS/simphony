@@ -18,6 +18,7 @@
 #include "QScint.hh"
 #include "QUDA_CHECK.h"
 #include "QWls.hh"
+#include "SGpuWorkerLocal.hh"
 
 namespace
 {
@@ -107,6 +108,13 @@ int main()
     try
     {
         check_components();
+        NP           property("<f4", {1, 2, 2});
+        QProp<float> process_property(&property);
+        SGpuWorkerLocal::active = true;
+        check_components();
+        SGpuWorkerLocal::active = false;
+        if (QProp<float>::Get() != &process_property)
+            throw std::runtime_error("worker rollback displaced the process property");
     }
     catch (const std::exception& error)
     {

@@ -1,4 +1,5 @@
 #include "NP.hh"
+#include "SGpuWorkerLocal.hh"
 
 #if defined(MOCK_CURAND)
 #include "plog/Severity.h"
@@ -25,8 +26,17 @@ const plog::Severity QProp<T>::LEVEL = SLOG::EnvLevel("QProp", "DEBUG");
 template<typename T>
 const QProp<T>* QProp<T>::INSTANCE = nullptr ;
 
-template<typename T>
-const QProp<T>* QProp<T>::Get(){ return INSTANCE ; }
+template <typename T>
+const QProp<T>* QProp<T>::Get()
+{
+    return SGpuWorkerLocal::get<QProp<T>>(INSTANCE);
+}
+
+template <typename T>
+void QProp<T>::Set(const QProp<T>* property)
+{
+    SGpuWorkerLocal::get<QProp<T>>(INSTANCE) = property;
+}
 
 template<typename T>
 qprop<T>* QProp<T>::getDevicePtr() const
@@ -118,7 +128,7 @@ void QProp<T>::init()
 
     //dump();
     upload();
-    INSTANCE = this;
+    Set(this);
 }
 
 /**
@@ -175,14 +185,14 @@ void QProp<T>::cleanup()
 template<typename T>
 QProp<T>::~QProp()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
 #if !defined(MOCK_CURAND)
     if (prop && prop->pp)
         cudaFree(prop->pp);
     if (d_prop)
         cudaFree(d_prop);
 #endif
+    if (Get() == this)
+        Set(nullptr);
     delete a;
     delete prop;
 }

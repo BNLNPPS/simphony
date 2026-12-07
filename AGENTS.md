@@ -5,6 +5,7 @@
 - Keep each change focused and use the simplest implementation that meets the requirements. Reuse existing code and patterns before adding helpers, abstractions, or dependencies.
 - Follow the surrounding style and repository formatting rules (`.clang-format` for C++ and CUDA). Keep unrelated refactors and formatting out of the diff.
 - Preserve public API and configuration compatibility unless the change calls for a break. Update affected docs and examples, and explain any migration steps.
+- Describe current behavior using Simphony or the specific component name. Use Opticks for upstream attribution and preserve literal identifiers, filenames, and compatibility settings.
 
 ## Tests
 

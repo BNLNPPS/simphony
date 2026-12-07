@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 #include <csignal>
 #include <cuda_runtime.h>
 #include <limits>
@@ -53,7 +54,10 @@ bool QEvt::LIFECYCLE = ssys::getenvbool(QEvt__LIFECYCLE) ;
 
 const plog::Severity QEvt::LEVEL = SLOG::EnvLevel("QEvt", "DEBUG");
 QEvt* QEvt::INSTANCE = nullptr ;
-QEvt* QEvt::Get(){ return INSTANCE ; }
+QEvt* QEvt::Get()
+{
+    return SGpuWorkerLocal::get<QEvt>(INSTANCE);
+}
 
 const bool QEvt::SEvt_NPFold_VERBOSE  = ssys::getenvbool("QEvt__SEvt_NPFold_VERBOSE") ;
 
@@ -109,7 +113,7 @@ QEvt::QEvt() :
 {
     LOG(LEVEL);
     LOG_IF(info, LIFECYCLE) ;
-    INSTANCE = this ;
+    SGpuWorkerLocal::get<QEvt>(INSTANCE) = this;
     init();
 }
 
@@ -159,7 +163,7 @@ std::string QEvt::desc() const
 
 std::string QEvt::desc_alloc() const
 {
-    salloc* alloc = QU::alloc ;
+    salloc*           alloc = QU::GetAlloc();
     std::stringstream ss ;
     ss << "[QEvt::desc_alloc " << std::endl ;
     ss << ( alloc ? "salloc::desc" : "NO-salloc" ) << std::endl ;
@@ -269,10 +273,21 @@ The former omission of gs deletion was reported by Ilker Parmaksiz.
 
 **/
 
+QEvt::~QEvt()
+{
+    clear();
+}
+
 void QEvt::clear()
 {
     delete gs ;
     gs = nullptr ;
+    input_photon.reset();
+    if (d_input_photon)
+    {
+        evt->input_photon = nullptr;
+        d_input_photon.reset();
+    }
     photon_slot_offset = 0;
 }
 
@@ -467,61 +482,28 @@ void QEvt::device_alloc_genstep_and_seed()
 
 }
 
-
-
-/**
-QEvt::setInputPhotonAndUpload
-------------------------------------
-
-This is a private method invoked only from QEvt::setGenstepUpload
-
-1. SEvt::gatherInputPhoton narrows or copies the input
-   photons (which may be frame transformed) providing
-   a narrowed f4 array.
-
-   NB gatherInputPhoton always provides a fresh
-   unencumbered array that a subsequent SEvt::clear
-   cannot delete. So that means it just LEAKs,
-   but that currently not much of a problem
-   as input photons are used for debugging purposes
-   currently
-
-   TODO: WHEN DOING LEAK CHECKING TRY TO FIND THIS
-   LEAK AND AVOID IT BY DELETING THE ARRAY HERE
-   IMMEDIATELY AFTER UPLOAD
-
-   Input photons are awkward because they do not
-   follow the pattern of other arrays. They:
-
-   * originate on the CPU (like gensteps)
-   * have no dedicated device buffer for them (unlike gensteps)
-   * get copied into the photons buffer instead of
-     being generated on device
-   * are not downloaded from device
-
-   Effectively input photons are a cheat to avoid
-   on device generation that is convenient for
-   debugging, and especially useful to provide
-   common inputs for random aligned bi-simulation.
-
-
-2. QEvt::checkInputPhoton expectation asserts
-
-3. QU::copy_host_to_device upload the input photon array
-   into the photon buffer
-
-**/
-
+/** Upload the event's input photons as full records, including for compact output.
+ * QEvt owns the gathered host copy and any separate input buffer until clear().
+ */
 void QEvt::setInputPhotonAndUpload()
 {
     LOG_IF(info, LIFECYCLE) ;
     LOG(LEVEL);
-    input_photon = sev->gatherInputPhoton();
+    input_photon.reset(sev->gatherInputPhoton());
     checkInputPhoton();
 
     int numph = input_photon->shape[0] ;
-    setNumPhoton( numph );
-    QU::copy_host_to_device<sphoton>( evt->photon, (sphoton*)input_photon->bytes(), numph );
+    if (numph && !evt->with_photon())
+    {
+        // This event-local buffer is excluded from the persistent allocation history.
+        sphoton* staging = nullptr;
+        QUDA_CHECK(cudaMalloc(&staging, numph * sizeof(sphoton)));
+        d_input_photon.reset(staging);
+        evt->input_photon = d_input_photon.get();
+    }
+    setNumPhoton(numph);
+    if (numph)
+        QU::copy_host_to_device(evt->photon ? evt->photon : evt->input_photon, input_photon->cvalues<sphoton>(), numph);
 }
 
 
@@ -529,7 +511,7 @@ void QEvt::setInputPhotonSimtraceAndUpload()
 {
     LOG_IF(info, LIFECYCLE) ;
     LOG(LEVEL);
-    input_photon = sev->gatherInputPhoton();
+    input_photon.reset(sev->gatherInputPhoton());
     checkInputPhoton();
 
     int numph = input_photon->shape[0] ;
@@ -635,7 +617,7 @@ NP* QEvt::getGenstep() const
 }
 NP* QEvt::getInputPhoton() const
 {
-    return input_photon ;
+    return input_photon.get();
 }
 
 
@@ -932,11 +914,6 @@ NP* QEvt::gatherHit() const
     LOG_IF(LEVEL, !has_photon) << " gatherHit called when there is no photon array " ;
     if(!has_photon) return nullptr ;
 
-    assert( evt->photon );
-
-    LOG_IF(fatal, evt->num_photon == 0 ) << " evt->num_photon ZERO " ;
-    assert( evt->num_photon );
-
     evt->num_hit = SU::count_if_sphoton( evt->photon, evt->num_photon, *photon_selector );
     NP* hit = evt->num_hit > 0 ? gatherHit_() : nullptr ;
 
@@ -982,11 +959,6 @@ NP* QEvt::gatherHitLite() const
 
     LOG_IF(LEVEL, !has_photonlite) << " gatherHitLite called when there is no photonlite array " ;
     if(!has_photonlite) return nullptr ;
-
-    assert( evt->photonlite );
-
-    LOG_IF(fatal, evt->num_photonlite == 0 ) << " evt->num_photonlite ZERO " ;
-    assert( evt->num_photonlite );
 
     evt->num_hitlite = SU::count_if_sphotonlite( evt->photonlite, evt->num_photonlite, *photonlite_selector );
     NP* hitlite = evt->num_hitlite > 0 ? gatherHitLite_() : nullptr ;
@@ -1052,10 +1024,6 @@ NP* QEvt::gatherHitMerged() const
     bool has_photon = hasPhoton();
     LOG_IF(LEVEL, !has_photon) << " gatherHitMerged called when there is no photon array " ;
     if(!has_photon) return nullptr ;
-
-    assert( evt->photon );
-    LOG_IF(fatal, evt->num_photon == 0 ) << " evt->num_photon ZERO " ;
-    assert( evt->num_photon );
 
     cudaStream_t stream = 0 ;
     NP* hitmerged = PerLaunchMerge<sphoton>(evt, stream);
@@ -1180,20 +1148,29 @@ NP* QEvt::PerLaunchMerge(sevent* evt, cudaStream_t stream ) // static
          SEventConfig::MergeWindow(),
          stream);
 
-    cudaStreamSynchronize(stream); // blocks until all preceeding operations in stream complete
-
-    NP* out = T::zeros( *num_out_ref ); // hitmerged OR hitlitemerged
-
-    SPM::copy_device_to_host_async<T>( (T*)out->bytes(), *d_out_ref, *num_out_ref, stream );
-
-    cudaFreeAsync(*d_out_ref, stream);
-    *d_out_ref = nullptr ;
-
-    cudaStreamSynchronize(stream); // blocks until all preceeding operations in stream complete
-
-    LOG(LEVEL) << " out.sstr " << ( out ? out->sstr() : "-" )  ;
-
-    return out ;
+    std::unique_ptr<NP> out;
+    try
+    {
+        out.reset(T::zeros(*num_out_ref));
+        if (*d_out_ref)
+        {
+            QUDA_CHECK(cudaMemcpyAsync(out->bytes(), *d_out_ref, *num_out_ref * sizeof(T), cudaMemcpyDeviceToHost, stream));
+            QUDA_CHECK(cudaFreeAsync(*d_out_ref, stream));
+            *d_out_ref = nullptr;
+        }
+        QUDA_CHECK(cudaStreamSynchronize(stream));
+    }
+    catch (...)
+    {
+        if (*d_out_ref)
+            cudaFreeAsync(*d_out_ref, stream);
+        *d_out_ref = nullptr;
+        *num_out_ref = 0;
+        cudaStreamSynchronize(stream); // Finish any pending download before releasing its host array.
+        throw;
+    }
+    LOG(LEVEL) << " out.sstr " << out->sstr();
+    return out.release();
 }
 
 template NP* QEvt::PerLaunchMerge<sphoton>(    sevent* evt, cudaStream_t stream);
@@ -1224,16 +1201,15 @@ in their inputs:
 template<typename T>
 NP* QEvt::FinalMerge(const NP* all, cudaStream_t stream ) // static
 {
-    NP_future merge_result = FinalMerge_async<T>(all, stream );
-
-    cudaStream_t consumer ;
-    cudaStreamCreate(&consumer);
-
-    merge_result.wait(consumer);
-
-    NP* out = merge_result.arr ;
-
-    return out ;
+    const NP_future     result = FinalMerge_async<T>(all, stream);
+    std::unique_ptr<NP> hits(result.arr);
+    const cudaError_t   sync_status = cudaEventSynchronize(result.ready);
+    if (sync_status != cudaSuccess)
+        cudaStreamSynchronize(stream); // Finish any pending download before releasing the host array.
+    const cudaError_t destroy_status = cudaEventDestroy(result.ready);
+    QUDA_CHECK(sync_status);
+    QUDA_CHECK(destroy_status);
+    return hits.release();
 }
 
 template NP* QEvt::FinalMerge<sphoton>(    const NP* all, cudaStream_t stream);
@@ -1254,63 +1230,49 @@ QEvt::FinalMerge_async
 template<typename T>
 NP_future QEvt::FinalMerge_async(const NP* all, cudaStream_t stream ) // static
 {
-    size_t num_all = all->num_items();
-
-    // 1. alloc and upload concatenation of the per-launch merged hits
-
-    T* d_all = nullptr;
-    if(num_all > 0)
+    const size_t num_all = all->num_items();
+    T*           input = nullptr;
+    T*           hits = nullptr;
+    size_t       count = 0;
+    NP_future    result;
+    try
     {
-        cudaMallocAsync(&d_all, num_all * sizeof(T), stream);
-        cudaMemcpyAsync(d_all, (T*)all->bytes(), num_all * sizeof(T), cudaMemcpyHostToDevice, stream);
+        if (num_all)
+        {
+            QUDA_CHECK(cudaMallocAsync(&input, num_all * sizeof(T), stream));
+            QUDA_CHECK(cudaMemcpyAsync(input, all->bytes(), num_all * sizeof(T), cudaMemcpyHostToDevice, stream));
+        }
+        SPM::merge_partial_select(input, num_all, &hits, &count, SPM::ALREADY_HITMASK_SELECTED, SEventConfig::MergeWindow(), stream);
+        if (input && input != hits)
+            QUDA_CHECK(cudaFreeAsync(input, stream));
+        input = nullptr; // A zero-window merge transfers the input allocation to hits.
+        result.arr = T::zeros(count);
+        if (hits)
+        {
+            QUDA_CHECK(cudaMemcpyAsync(result.arr->bytes(), hits, count * sizeof(T), cudaMemcpyDeviceToHost, stream));
+            QUDA_CHECK(cudaFreeAsync(hits, stream));
+            hits = nullptr;
+        }
+        QUDA_CHECK(cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming));
+        QUDA_CHECK(cudaEventRecord(result.ready, stream));
+        return result;
     }
-
-    // 2. invoke final merge
-
-    SPM_future<T> merge_result = SPM::merge_partial_select_async<T>(
-        d_all ? d_all : nullptr,
-        num_all,
-        SPM::ALREADY_HITMASK_SELECTED,
-        SEventConfig::MergeWindow(),
-        stream);
-
-    if(d_all) cudaFreeAsync(d_all, stream);
-
-
-    //printf("QEvt::FinalMerge_async after wait on merge_result.count %ld \n", merge_result.count);
-
-    // 4. use merge result to host alloc and download
-
-    static cudaStream_t dl_stream = []{ cudaStream_t s; cudaStreamCreate(&s); return s; }();
-
-    NP_future result;
-    result.arr = T::zeros( merge_result.count );
-    cudaEventCreateWithFlags(&result.ready, cudaEventDisableTiming);
-
-    if( merge_result.count > 0 && merge_result.ptr )
+    catch (...)
     {
-        // normal path : work to do
-        cudaStreamWaitEvent(dl_stream, merge_result.ready, 0);
-
-        SPM::copy_device_to_host_async<T>( (T*)result.arr->bytes(), merge_result.ptr, merge_result.count, dl_stream );
-
-        cudaFreeAsync(merge_result.ptr, dl_stream);
-
-        cudaEventRecord(result.ready, dl_stream);
+        if (input)
+            cudaFreeAsync(input, stream);
+        if (hits && hits != input)
+            cudaFreeAsync(hits, stream);
+        if (result.ready)
+            cudaEventDestroy(result.ready);
+        cudaStreamSynchronize(stream); // Finish any pending copy before the host arrays can be released.
+        delete result.arr;
+        throw;
     }
-    else
-    {
-        cudaEventRecord(result.ready, stream);
-    }
-
-    if (merge_result.ready) cudaEventDestroy(merge_result.ready);
-
-    return result ;
 }
-// sed -n '/^NP_future QEvt::FinalMerge_async/,/^}/p' ~/o/qudarap/QEvt.cc | pbcopy
 
-
-
+template NP_future QEvt::FinalMerge_async<sphoton>(const NP* all, cudaStream_t stream);
+template NP_future QEvt::FinalMerge_async<sphotonlite>(const NP* all, cudaStream_t stream);
 
 /**
 QEvt::getMeta
@@ -1358,10 +1320,12 @@ Gather downloads from device, get accesses from host
 
 NP* QEvt::gatherComponent_(unsigned cmp) const
 {
+    if (cmp == SCOMP_INPHOTON)
+        return input_photon ? input_photon->copy() : nullptr;
+
     NP* a = nullptr ;
     switch(cmp)
     {
-        case SCOMP_INPHOTON:      a = getInputPhoton()          ; break ;
         case SCOMP_PHOTON:        a = gatherPhoton()            ; break ;
         case SCOMP_PHOTONLITE:    a = gatherPhotonLite()        ; break ;
         case SCOMP_HIT:           a = gatherHit()               ; break ;
@@ -1386,8 +1350,6 @@ NP* QEvt::gatherComponent_(unsigned cmp) const
     return a ;
 }
 
-
-
 /**
 QEvt::setNumPhoton
 ---------------------
@@ -1401,8 +1363,8 @@ directly from "friendly" photon only tests without use of gensteps.
 2. allocates buffers for all configured arrays (how heavy depends on configured array sizes)
 3. calls *uploadEvt* (lightweight, just counts and pointers)
 
-This assumes that the number of photons for subsequent launches does not increase
-when collecting records : that is ok as running with records is regarded as debugging.
+Per-bounce buffers are zero-initialized on allocation. Before each subsequent
+launch, clear the active rows because photons can stop at different bounces.
 
 **/
 
@@ -1413,8 +1375,19 @@ void QEvt::setNumPhoton(size_t num_photon )
 
     sev->setNumPhoton(num_photon);
 
-    bool noalloc = evt->no_photon_or_photonlite_alloc();
-    if(noalloc) device_alloc_photon();
+    if (evt->no_photon_or_photonlite_alloc())
+        device_alloc_photon();
+    else if (num_photon)
+    {
+        if (evt->record)
+            QUDA_CHECK(cudaMemset(evt->record, 0, evt->num_record * sizeof(*evt->record)));
+#ifndef PRODUCTION
+        if (evt->rec)
+            QUDA_CHECK(cudaMemset(evt->rec, 0, evt->num_rec * sizeof(*evt->rec)));
+        if (evt->prd)
+            QUDA_CHECK(cudaMemset(evt->prd, 0, evt->num_prd * sizeof(*evt->prd)));
+#endif
+    }
 
     uploadEvt();
 }
@@ -1469,7 +1442,7 @@ A: NO, dont think so : same buffers reused for all launches of all events so
 void QEvt::device_alloc_photon()
 {
     LOG_IF(info, LIFECYCLE) ;
-    SetAllocMeta( QU::alloc, evt );   // do this first as memory errors likely to happen in following lines
+    SetAllocMeta(QU::GetAlloc(), evt); // do this first as memory errors likely to happen in following lines
 
     bool with_photon     = evt->with_photon();
     bool with_photonlite = evt->with_photonlite();

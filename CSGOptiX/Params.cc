@@ -3,13 +3,12 @@
 
 #ifndef __CUDACC__
 
-#include <iostream>
-#include <iomanip>
 #include "CUDA_CHECK.h"
-#include <glm/glm.hpp>
+#include "SGpuWorkerLocal.hh"
 #include <cuda_runtime.h>
+#include <glm/glm.hpp>
+#include <iomanip>
 #include <iostream>
-
 
 void Params::setCenterExtent(float x, float y, float z, float w)  // used for "simulation" planar rendering
 {
@@ -184,28 +183,32 @@ void Params::set_photon_slot_offset(unsigned long long photon_slot_offset_)
     photon_slot_offset = photon_slot_offset_ ;
 }
 
+Params* Params::d_param = nullptr;
 
-Params* Params::d_param = nullptr ;
-
-void Params::device_alloc()
+Params*& Params::DeviceSlot()
 {
-    AllocateDevice();
+    return SGpuWorkerLocal::get<Params>(d_param);
+}
+
+Params* Params::device_alloc()
+{
+    return AllocateDevice();
 }
 
 Params* Params::AllocateDevice()
 {
     Params* allocation = nullptr;
     CUDA_CHECK(cudaMalloc(&allocation, sizeof(Params)));
-    d_param = allocation;
+    DeviceSlot() = allocation;
     return allocation;
 }
 
 void Params::upload()
 {
-    upload(d_param);
+    upload(DeviceSlot());
 }
 
-void Params::upload(Params* destination)
+void Params::upload(Params* destination) const
 {
     assert(destination);
     CUDA_CHECK(cudaMemcpy(destination, this, sizeof(Params), cudaMemcpyHostToDevice));

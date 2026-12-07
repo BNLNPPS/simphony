@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
+
+struct NP;
+
 /**
 NP_future.h
 ============

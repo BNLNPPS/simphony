@@ -52,11 +52,12 @@ index and photon offset in addition to  gentype/trackid/matline/numphotons
 
 **/
 
-#include <cassert>
-#include <vector>
-#include <string>
-#include <sstream>
 #include "plog/Severity.h"
+#include <cassert>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
 
 #include "EventTiming.hh"
 #include "scuda.h"
@@ -288,6 +289,7 @@ struct SYSRAP_API SEvt : public SCompProvider
     static NP* Init_RUN_META();
     static NP* RUN_META ;
     static std::string* RunMetaString();
+    static void ResetWorkerRunState();
 
     static NP* UU ;
     static NP* UU_BURN ;
@@ -304,8 +306,14 @@ struct SYSRAP_API SEvt : public SCompProvider
     static std::array<SEvt*, MAX_INSTANCE> INSTANCES ;
     static std::string DescINSTANCE();
 
-private:
+    ~SEvt();
+
+  private:
+    std::unique_ptr<NP> owned_input_photon;
+
     SEvt();
+    SEvt(const SEvt&) = delete;
+    SEvt& operator=(const SEvt&) = delete;
     void init();
 
 public:

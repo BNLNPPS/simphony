@@ -46,6 +46,7 @@ struct SBT
     HitGroup*     check ;
 
     const CSGFoundry*  foundry ;
+    const CSGPrim*     device_prims = nullptr;
     const SScene*      scene ;
 
     CUdeviceptr d_raygen = 0;
@@ -78,7 +79,7 @@ struct SBT
     void destroyMiss();
     void updateMiss();
 
-    void setFoundry(const CSGFoundry* foundry);
+    void setFoundry(const CSGFoundry* foundry, const CSGPrim* prims);
     void createGeom();
 
     void createGAS();

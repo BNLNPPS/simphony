@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 #include "SLOG.hh"
 #include "SSys.hh"
 #include "scuda.h"
@@ -17,12 +18,15 @@
 
 const plog::Severity QMultiFilm::LEVEL = SLOG::EnvLevel("QMultiFilm", "DEBUG");
 const QMultiFilm*    QMultiFilm::INSTANCE = nullptr;
-const QMultiFilm* QMultiFilm::Get(){ return INSTANCE ;  }
+const QMultiFilm* QMultiFilm::Get()
+{
+    return SGpuWorkerLocal::get<QMultiFilm>(INSTANCE);
+}
 
 QMultiFilm::~QMultiFilm()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QMultiFilm>(INSTANCE) = nullptr;
     if (d_multifilm)
         cudaFree(d_multifilm);
     for (unsigned i = 0; i < 2; ++i)
@@ -45,7 +49,7 @@ QMultiFilm::QMultiFilm(const NP* lut) :
 
     makeMultiFilmAllTex();
     init();
-    INSTANCE = this;
+    SGpuWorkerLocal::get<QMultiFilm>(INSTANCE) = this;
 }
 
 qmultifilm* QMultiFilm::getDevicePtr() const

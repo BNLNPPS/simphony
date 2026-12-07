@@ -91,13 +91,14 @@ struct Params
 
 
 #ifndef __CUDACC__
-    static Params* d_param ;
+    static Params* d_param;
+    static Params*& DeviceSlot();
 
     Params(int raygenmode, unsigned width, unsigned height, unsigned depth);
-    void device_alloc();
+    static Params* device_alloc();
     static Params* AllocateDevice();
     void upload();
-    void upload(Params* destination);
+    void upload(Params* destination) const;
 
     std::string desc() const ;
     std::string detail() const ;

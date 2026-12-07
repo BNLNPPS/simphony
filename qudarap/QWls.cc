@@ -1,3 +1,4 @@
+#include "SGpuWorkerLocal.hh"
 #include <cassert>
 #include <csignal>
 #include <memory>
@@ -22,7 +23,7 @@ const plog::Severity QWls::LEVEL = SLOG::EnvLevel("QWls", "DEBUG");
 const QWls *QWls::INSTANCE = nullptr;
 const QWls *QWls::Get()
 {
-    return INSTANCE;
+    return SGpuWorkerLocal::get<QWls>(INSTANCE);
 }
 
 /**
@@ -37,8 +38,8 @@ QWls::QWls
 
 QWls::~QWls()
 {
-    if (INSTANCE == this)
-        INSTANCE = nullptr;
+    if (Get() == this)
+        SGpuWorkerLocal::get<QWls>(INSTANCE) = nullptr;
     delete tex;
     if (wls)
     {
@@ -60,7 +61,7 @@ QWls::QWls(const NP* wls_icdf, const NP* mat_map, const NP* time_constants, unsi
     tex = MakeWlsTex(src, hd_factor);
     wls = MakeInstance(tex, mat_map, time_constants, hd_factor, time_constants->shape[0]);
     d_wls = QU::UploadArray<qwls>(wls, 1, "QWls::QWls/d_wls");
-    INSTANCE = this;
+    SGpuWorkerLocal::get<QWls>(INSTANCE) = this;
 }
 
 /**

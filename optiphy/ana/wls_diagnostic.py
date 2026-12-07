@@ -3,12 +3,12 @@
 wls_diagnostic.py : Detailed WLS wavelength distribution comparison GPU vs G4
 ==============================================================================
 
-Compares wavelength and time distributions from GPU (opticks) and G4 hits,
+Compares wavelength and time distributions from Simphony GPU hits and Geant4 hits,
 performs KS test, and checks per-pass WLS conversion probability.
 
 Usage::
 
-    python ana/wls_diagnostic.py <gpu_event_folder> <g4_hits.npy> [--input-wavelength 350]
+    python optiphy/ana/wls_diagnostic.py <gpu_event_folder> <g4_hits.npy> [--input-wavelength 350]
 """
 import sys
 import os
@@ -230,7 +230,7 @@ def print_energy_conservation(gpu_wl, g4_wl, input_wl):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("gpu_path", help="GPU opticks event folder")
+    parser.add_argument("gpu_path", help="Simphony GPU event folder")
     parser.add_argument("g4_hits", help="G4 hits file (g4_hits.npy)")
     parser.add_argument("--input-wavelength", type=float, default=350.0,
                         help="Input photon wavelength in nm (default: 350)")

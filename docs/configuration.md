@@ -44,7 +44,7 @@ the effective application values used when JSON omits a key.
 | JSON key | Type and default | Purpose |
 |----------|------------------|---------|
 | `event_mode` | name, `Minimal` | Selects GPU-to-CPU gathering and CPU-to-file persistence. Accepted names are `DebugHeavy`, `DebugLite`, `Nothing`, `Minimal`, `Hit`, `HitPhoton`, `HitPhotonSeq`, and `HitSeq`. The old `mode` spelling is not an alias. |
-| `integration_mode` | integer, `-1` | Selects Opticks/framework integration: `-1` disabled, `1` GPU, `2` CPU, `3` both. |
+| `integration_mode` | integer, `-1` | Selects the simulation paths used for framework integration (`-1` disabled, `1` GPU, `2` CPU, `3` both). |
 | `running_mode` | name, `SRM_DEFAULT` | Selects the source or Geant4 state workflow. Accepted values are the `SRM_*` names understood by `SRM`. |
 | `start_index` | integer, `0` | Offset added to externally visible and persisted event indices. |
 | `num_event` | integer, `1` | Event count used by low-level multi-event helpers. Application run managers can have their own event-count control. |
@@ -52,7 +52,7 @@ the effective application values used when JSON omits a key.
 | `g4_state_spec` | string, `1000:38` | Geant4 random-state allocation specification. |
 | `g4_state_rerun` | integer, `-1` | Photon index selected when `running_mode` enables a saved-state rerun. |
 | `max_bounce` | integer, `31` | Maximum optical-photon bounce count. |
-| `max_genstep` | integer, `10000000` | Maximum number of uploaded gensteps. |
+| `max_genstep` | integer, `10000000` | Maximum number of gensteps per simulation launch. Larger events span multiple launches, each also limited by `maxslot`. |
 | `maxslot` | unsigned 64-bit integer, `0` | Maximum photon slots per CUDA launch. Each device inherits this setting. Zero sizes launches from the selected device's VRAM. The GPU limit is 2³⁰ slots, and each genstep must fit in one launch. JSON integers above `INT_MAX` are stored as 2³⁰ in the job configuration. |
 | `max_simtrace` | integer, `1000000000000` | Maximum number of simtrace records allocated for a launch. |
 | `max_time` | number, `1e27` ns | Propagation time cutoff; the default is effectively unlimited. |

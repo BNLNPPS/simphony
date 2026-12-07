@@ -7,6 +7,8 @@ Loads and summarizes photon record arrays.
 
 **/
 
+#include <memory>
+
 #include "NP.hh"
 
 
@@ -289,7 +291,7 @@ A : Perhaps to match sphoton for input. When get chance rationalize to use one l
 
 inline void SRecord::getPhotonAtTime( std::vector<sphoton>* pp, std::vector<quad4>* qq, const char* _iprt ) const
 {
-    NP* iprt = NP::ARange_FromString<float>(_iprt);
+    std::unique_ptr<NP> iprt(NP::ARange_FromString<float>(_iprt));
     const float* tt = iprt ? iprt->cvalues<float>() : nullptr ;
 
     int ni = record->shape[0] ;

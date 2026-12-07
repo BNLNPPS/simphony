@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('phase', choices=('startup', 'request', 'finalization', *BLOCKED_OUTPUT,
-                                          'geometry_parse', 'geometry_save', 'filtered_snapshot'))
+                                          'geometry_parse', 'geometry_save', 'filtered_snapshot', 'native_shutdown'))
     args = parser.parse_args()
     binary = args.binary.resolve()
     probe = subprocess.run([str(binary), '--list-gpus'], capture_output=True, text=True, timeout=30)
@@ -54,7 +54,8 @@ def main():
         if args.phase == 'filtered_snapshot':
             env['CSGFoundry__SAVE_OPT'] = 'prim'
         gdml = root/'missing.gdml' if args.phase == 'geometry_parse' else repo/'tests/geom/opticks_raindrop.gdml'
-        command = [str(binary), '--threads', '2', '--gpu-dispatch', 'pool', '--gpu-timeout',
+        dispatch = 'threads' if args.phase == 'native_shutdown' else 'pool'
+        command = [str(binary), '--threads', '2', '--gpu-dispatch', dispatch, '--gpu-timeout',
                    '0.000001' if args.phase == 'startup' else '30',
                    '--gdml', str(gdml), '--config', 'failure', '--macro', str(macro)]
         if args.phase == 'finalization' or args.phase in BLOCKED_OUTPUT:
@@ -76,6 +77,9 @@ def main():
         result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
                                 preexec_fn=limits, timeout=45)
         log = (result.stdout + result.stderr)[-8000:]
+        if args.phase == 'native_shutdown':
+            assert result.returncode == 1 and 'injected GPU worker shutdown failure' in result.stderr, log
+            return 0
         assert not list(temp.glob('simg4ox-geometry-*')), 'Leaked temporary GPU geometry\n' + log
         if args.phase == 'filtered_snapshot':
             assert result.returncode == 0, log
