@@ -83,9 +83,9 @@ apptainer exec --nv docker://ghcr.io/bnlnpps/simphony simg4ox -g /workspaces/sim
 ```
 
 These commands use `simg4ox`'s default serial Geant4 run manager. The published
-images include multithreaded Geant4; use `tests/run_mt.mac` and add
-`--threads N` to run the same torch photons on `N` Geant4 CPU workers. Opticks
-GPU launches remain serialized because the GPU event context is process-wide.
+images include multithreaded Geant4. Use `tests/run_mt.mac` and add
+`--threads N` to run events on `N` Geant4 CPU workers. For GPU selection in
+builds from this checkout, see [how events are dispatched](docs/architecture.md#how-cpu-threads-and-gpus-share-events).
 
 ### Install with Spack
 
@@ -102,6 +102,7 @@ container lifecycle tips, native builds, and NERSC usage.
 ## Documentation
 
 - [Getting started](docs/getting-started.md)
+- [How Simphony works](docs/architecture.md) — follow one event from a detector description to CPU and GPU hits.
 - [Physics](docs/physics.md)
 - [Simulation inputs and outputs](docs/inputs-outputs.md)
 - [Performance and debugging](docs/performance-and-debugging.md)
