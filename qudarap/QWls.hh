@@ -29,13 +29,19 @@ struct QUDARAP_API QWls
     static qwls *MakeInstance(const QTex<float> *tex, const NP *mat_map, const NP *time_constants, unsigned hd_factor,
                               unsigned num_wls);
 
-    const NP *dsrc;   // original double-precision ICDF
-    const NP *src;    // narrowed float ICDF
-    QTex<float> *tex; // GPU texture
-    qwls *wls;        // host-side instance (with device pointers)
-    qwls *d_wls;      // device copy of qwls struct
+    const NP*    dsrc = nullptr;  // original double-precision ICDF
+    const NP*    src = nullptr;   // narrowed float ICDF
+    QTex<float>* tex = nullptr;   // GPU texture
+    qwls*        wls = nullptr;   // host-side instance (with device pointers)
+    qwls*        d_wls = nullptr; // device copy of qwls struct
 
     QWls(const NP *wls_icdf, const NP *mat_map, const NP *time_constants, unsigned hd_factor);
+    ~QWls();
+    QWls(const QWls&) = delete;
+    QWls& operator=(const QWls&) = delete;
 
     std::string desc() const;
+
+  private:
+    QWls() = default;
 };

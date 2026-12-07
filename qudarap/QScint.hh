@@ -16,17 +16,18 @@ struct QUDARAP_API QScint
     static const QScint*        Get(); 
 
     static QTex<float>* MakeScintTex(const NP* src, unsigned hd_factor);
-    static qscint* MakeInstance(const QTex<float>* tex); 
+    static qscint* MakeInstance(const QTex<float>* tex);
 
+    const NP*    dsrc = nullptr;
+    const NP*    src = nullptr;
+    QTex<float>* tex = nullptr;
+    qscint*      scint = nullptr;
+    qscint*      d_scint = nullptr;
 
-    const NP*      dsrc ; 
-    const NP*      src ; 
-    QTex<float>*    tex ; 
-    qscint*       scint ; 
-    qscint*       d_scint ; 
-
-
-    QScint(const NP* icdf, unsigned hd_factor); 
+    QScint(const NP* icdf, unsigned hd_factor);
+    ~QScint();
+    QScint(const QScint&) = delete;
+    QScint& operator=(const QScint&) = delete;
 
     void init(); 
     std::string desc() const ; 
@@ -36,9 +37,11 @@ struct QUDARAP_API QScint
     void check();
     NP*  lookup();
 
-    void lookup( float* lookup, unsigned num_lookup, unsigned width, unsigned height ); 
-    void dump(   float* lookup, unsigned num_lookup, unsigned edgeitems=10 ); 
+    void lookup(float* lookup, unsigned num_lookup, unsigned width, unsigned height);
+    void dump(float* lookup, unsigned num_lookup, unsigned edgeitems = 10);
 
+  private:
+    QScint() = default;
 };
 
 

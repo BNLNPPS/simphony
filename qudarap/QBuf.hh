@@ -8,10 +8,11 @@ Hmm: with creater used of QU am unsure regards QBuf ?
 
 **/
 
-#include <string>
-#include <iostream>
-#include <sstream>
 #include <cassert>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
 #include <vector>
 
 #include "QUDA_CHECK.h"
@@ -75,12 +76,22 @@ struct QUDARAP_API QBuf
     void download_dump(const char* msg, unsigned edgeitems);
  
     static QBuf<T>* Upload( const T* data, unsigned num_items )
-    {   
-        QBuf<T>* buf = new QBuf<T>() ; 
-        buf->device_alloc(num_items);   // sets (ptr, num_items)
-        buf->upload( data, num_items );  
-        return buf ; 
-    }   
+    {
+        auto buf = std::make_unique<QBuf<T>>();
+        try
+        {
+            buf->device_alloc(num_items);
+            buf->upload(data, num_items);
+        }
+        catch (...)
+        {
+            if (buf->d)
+                cudaFree(buf->d);
+            cudaGetLastError();
+            throw;
+        }
+        return buf.release();
+    }
 
     // caution : this is allocating every time
     // for event by event handling better to allocate one and resize ?

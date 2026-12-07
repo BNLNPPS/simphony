@@ -38,23 +38,25 @@ template <typename T>
 struct QUDARAP_API QProp
 {
     static const plog::Severity LEVEL ;
-    static const QProp<T>*  INSTANCE ; 
-    static const QProp<T>*  Get(); 
+    static const QProp<T>*      INSTANCE;
+    static const QProp<T>* Get();
 
-    const NP* a  ;  
-    const T* pp ; 
-    unsigned nv ; 
+    const NP* a = nullptr;
+    const T*  pp;
+    unsigned  nv;
 
-    unsigned ni ; 
-    unsigned nj ; 
-    unsigned nk ; 
+    unsigned ni;
+    unsigned nj;
+    unsigned nk;
 
-    qprop<T>* prop ; 
-    qprop<T>* d_prop ; 
+    qprop<T>* prop = nullptr;
+    qprop<T>* d_prop = nullptr;
 
-    QProp(const NP* a); 
+    QProp(const NP* a);
 
-    virtual ~QProp(); 
+    virtual ~QProp();
+    QProp(const QProp&) = delete;
+    QProp& operator=(const QProp&) = delete;
     void init(); 
     void upload(); 
     void cleanup(); 
@@ -62,9 +64,11 @@ struct QUDARAP_API QProp
     void dump() const ; 
     std::string desc() const ;
     qprop<T>* getDevicePtr() const ;
-    void lookup( T* lookup, const T* domain,  unsigned num_prop, unsigned domain_width ) const ; 
-    void lookup_scan(T x0, T x1, unsigned nx, const char* fold, const char* reldir=nullptr ) const ; 
+    void lookup(T* lookup, const T* domain, unsigned num_prop, unsigned domain_width) const;
+    void lookup_scan(T x0, T x1, unsigned nx, const char* fold, const char* reldir = nullptr) const;
 
+  private:
+    QProp() = default;
 };
 
 

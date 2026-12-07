@@ -2,6 +2,7 @@
 #include "SSys.hh"
 #include "scuda.h"
 #include "squad.h"
+#include <memory>
 
 #include <sstream>
 
@@ -14,22 +15,37 @@
 #include "QTex.hh"
 #include "qmultifilm.h"
 
-const plog::Severity QMultiFilm::LEVEL = SLOG::EnvLevel("QMultiFilm", "DEBUG"); 
-const QMultiFilm* QMultiFilm::INSTANCE = nullptr ; 
+const plog::Severity QMultiFilm::LEVEL = SLOG::EnvLevel("QMultiFilm", "DEBUG");
+const QMultiFilm*    QMultiFilm::INSTANCE = nullptr;
 const QMultiFilm* QMultiFilm::Get(){ return INSTANCE ;  }
 
-
-QMultiFilm::QMultiFilm(const NP* lut )
-    :
-    dsrc(lut->ebyte == 8 ? lut : nullptr),
-    src( lut->ebyte == 4 ? lut : NP::MakeNarrow(dsrc)),
-    multifilm(new qmultifilm),
-    d_multifilm(nullptr) 
+QMultiFilm::~QMultiFilm()
 {
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+    if (d_multifilm)
+        cudaFree(d_multifilm);
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        delete tex_nnvt_normal[i];
+        delete tex_nnvt_highqe[i];
+        delete tex_hama[i];
+    }
+    delete multifilm;
+    if (dsrc)
+        delete src;
+}
+
+QMultiFilm::QMultiFilm(const NP* lut) :
+    QMultiFilm()
+{
+    dsrc = lut->ebyte == 8 ? lut : nullptr;
+    src = lut->ebyte == 4 ? lut : NP::MakeNarrow(dsrc);
+    multifilm = new qmultifilm;
 
     makeMultiFilmAllTex();
-    INSTANCE = this ; 
     init();
+    INSTANCE = this;
 }
 
 qmultifilm* QMultiFilm::getDevicePtr() const
@@ -120,26 +136,25 @@ QTex<float4>* QMultiFilm::makeMultiFilmOneTex( int pmtcatIdx , int resIdx ){
     int resolution_dim = src->shape[1];
     assert(resolution_dim == 2);
 
-    unsigned ni = src->shape[2]; 
-    unsigned nj = src->shape[3]; 
-    unsigned nk = src->shape[4]; 
+    unsigned ni = src->shape[2];
+    unsigned nj = src->shape[3];
+    unsigned nk = src->shape[4];
 
-    assert( ni == 128); 
-    assert( nj == 256); 
-    assert( nk == 4 ); 
+    assert(ni == 128);
+    assert(nj == 256);
+    assert(nk == 4);
 
-    unsigned ny = ni ; // height  
-    unsigned nx = nj ; // width 
+    unsigned ny = ni; // height
+    unsigned nx = nj; // width
 
-    int offset = pmtcatIdx*resolution_dim*ni*nj*nk + resIdx * ni*nj*nk;    
+    int offset = pmtcatIdx * resolution_dim * ni * nj * nk + resIdx * ni * nj * nk;
 
-    bool qmultifilmlut_disable_interpolation = SSys::getenvbool("QMULTIFILMLUT_DISABLE_INTERP"); 
-    char filterMode = qmultifilmlut_disable_interpolation ? 'P' : 'L' ; 
+    bool qmultifilmlut_disable_interpolation = SSys::getenvbool("QMULTIFILMLUT_DISABLE_INTERP");
+    char filterMode = qmultifilmlut_disable_interpolation ? 'P' : 'L';
 
-    LOG_IF(fatal, qmultifilmlut_disable_interpolation) << "QMULTIFILMLUT_DISABLE_INTERP active using filterMode " << filterMode ; 
+    LOG_IF(fatal, qmultifilmlut_disable_interpolation) << "QMULTIFILMLUT_DISABLE_INTERP active using filterMode " << filterMode;
 
-
-    QTex<float4>* tx = new QTex<float4>(nx, ny, src->cvalues<float>()+offset , filterMode , 1, src ) ; 
+    auto tx = std::make_unique<QTex<float4>>(nx, ny, src->cvalues<float>() + offset, filterMode, 1, src);
 
     //tx->setHDFactor(hd_factor); 
     float wv_low  = src->get_meta<float>("wv_low");
@@ -173,8 +188,7 @@ QTex<float4>* QMultiFilm::makeMultiFilmOneTex( int pmtcatIdx , int resIdx ){
         << " LOG(LEVEL) = INFO "
         ;
 
-    return tx ; 
-
+    return tx.release();
 }
 
 std::string QMultiFilm::desc() const

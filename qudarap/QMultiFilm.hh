@@ -22,18 +22,18 @@ template <typename T> struct QTex ;
 
 struct QUDARAP_API QMultiFilm
 {
-    static const plog::Severity LEVEL ; 
-    static const QMultiFilm*        INSTANCE ; 
-    static const QMultiFilm*        Get(); 
+    static const plog::Severity LEVEL;
+    static const QMultiFilm*    INSTANCE;
+    static const QMultiFilm* Get();
 
-    const NP*      dsrc ; 
-    const NP*      src ; 
-    QTex<float4>* tex_nnvt_normal[2];
-    QTex<float4>* tex_nnvt_highqe[2];
-    QTex<float4>* tex_hama[2];
+    const NP*     dsrc = nullptr;
+    const NP*     src = nullptr;
+    QTex<float4>* tex_nnvt_normal[2]{};
+    QTex<float4>* tex_nnvt_highqe[2]{};
+    QTex<float4>* tex_hama[2]{};
 
-    qmultifilm*   multifilm ;
-    qmultifilm*   d_multifilm ;
+    qmultifilm* multifilm = nullptr;
+    qmultifilm* d_multifilm = nullptr;
 
     /* 2: resolution dimension (normal fine)    */
 
@@ -41,8 +41,10 @@ struct QUDARAP_API QMultiFilm
     void makeMultiFilmOnePMTTex(int pmtcatIdx , QTex<float4> ** tex_pmt);
     QTex<float4>* makeMultiFilmOneTex(int pmtcatIdx , int resIdx);
 
-
-    QMultiFilm(const NP* lut ); 
+    QMultiFilm(const NP* lut);
+    ~QMultiFilm();
+    QMultiFilm(const QMultiFilm&) = delete;
+    QMultiFilm& operator=(const QMultiFilm&) = delete;
 
     void init(); 
     void uploadMultifilmlut();
@@ -64,6 +66,9 @@ struct QUDARAP_API QMultiFilm
 
     NP* mock_lookup(NP* input_arr);
     void mock_lookup(quad2* d_input, float4* d_out, unsigned num_lookup, unsigned width, unsigned height);
+
+  private:
+    QMultiFilm() = default;
 };
 
 

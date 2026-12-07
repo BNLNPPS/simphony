@@ -83,25 +83,23 @@ Instanciation:
 
 **/
 
-template<typename T>
-QProp<T>::QProp(const NP* a_)
-    :
-    a(a_ ? a_->copy() : nullptr),
-    pp(a ? a->cvalues<T>() : nullptr),
-    nv(a ? a->num_values() : 0),
-    ni(a ? a->shape[0] : 0 ),
-    nj(a ? a->shape[1] : 0 ),
-    nk(a ? a->shape[2] : 0 ),
-    prop(new qprop<T>),
-    d_prop(nullptr)
+template <typename T>
+QProp<T>::QProp(const NP* a_) :
+    QProp()
 {
+    a = a_ ? a_->copy() : nullptr;
+    pp = a ? a->cvalues<T>() : nullptr;
+    nv = a ? a->num_values() : 0;
+    ni = a ? a->shape[0] : 0;
+    nj = a ? a->shape[1] : 0;
+    nk = a ? a->shape[2] : 0;
+    prop = new qprop<T>;
     init();
 }
 
 template<typename T>
 void QProp<T>::init()
 {
-    INSTANCE = this ;
     assert( a->uifc == 'f' );
     assert( a->shape.size() == 3 );
     assert( nv == ni*nj*nk ) ;
@@ -120,6 +118,7 @@ void QProp<T>::init()
 
     //dump();
     upload();
+    INSTANCE = this;
 }
 
 /**
@@ -160,14 +159,32 @@ void QProp<T>::cleanup()
 {
 #if defined(MOCK_CURAND)
 #else
-    QUDA_CHECK(cudaFree(prop->pp));
-    QUDA_CHECK(cudaFree(d_prop));
+    if (prop && prop->pp)
+    {
+        QUDA_CHECK(cudaFree(prop->pp));
+        prop->pp = nullptr;
+    }
+    if (d_prop)
+    {
+        QUDA_CHECK(cudaFree(d_prop));
+        d_prop = nullptr;
+    }
 #endif
 }
 
 template<typename T>
 QProp<T>::~QProp()
 {
+    if (INSTANCE == this)
+        INSTANCE = nullptr;
+#if !defined(MOCK_CURAND)
+    if (prop && prop->pp)
+        cudaFree(prop->pp);
+    if (d_prop)
+        cudaFree(d_prop);
+#endif
+    delete a;
+    delete prop;
 }
 
 template<typename T>
