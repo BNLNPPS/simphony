@@ -52,6 +52,7 @@ https://github.com/NVIDIA/thrust/discussions/1616
 #include "SPM.hh"
 #include <cassert>
 #include <fstream>
+#include <iostream>
 #include <thrust/copy.h>
 #include <thrust/count.h>
 #include <thrust/device_ptr.h>
