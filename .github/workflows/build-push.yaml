@@ -24,6 +24,12 @@ jobs:
         target: [release, develop]
         config:
           - os: ubuntu26.04
+            cuda_version: 13.4.1
+            optix_version: 9.1.0
+            geant4_version: 11.4.2
+            cmake_version: 4.3.4
+            default_alias: false
+          - os: ubuntu26.04
             cuda_version: 13.3.0
             optix_version: 9.1.0
             geant4_version: 11.4.2

@@ -118,15 +118,23 @@ Pushes to `main` update the versioned tags, while tagged releases update the
 `latest` alias. Every tag below links to the [Simphony package
 page](https://github.com/BNLNPPS/simphony/pkgs/container/simphony).
 
+CI builds the Ubuntu 26.04 images with CUDA 13.4.1 and 13.3.0. GPU tests
+cover CUDA 13.0.3 with OptiX 9.0.0 and both CUDA 12 configurations.
+
 | Target | OS | CUDA | OptiX | Geant4 | CMake | Alias | Tag |
 |---|---|---:|---:|---:|---:|---|---|
+| `base` | `ubuntu26.04` | `13.4.1` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.4.1-base-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `base` | `ubuntu26.04` | `13.3.0` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.3.0-base-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `base` | `ubuntu24.04` | `13.0.3` | `9.0.0` | `11.4.2` | `4.2.1` | `base` | [cuda13.0.3-base-ubuntu24.04-optix9.0.0-geant411.4.2-cmake4.2.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `base` | `ubuntu24.04` | `12.5.1` | `9.0.0` | `11.4.1` | `3.28.3` | | [cuda12.5.1-base-ubuntu24.04-optix9.0.0-geant411.4.1-cmake3.28.3](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `base` | `ubuntu22.04` | `12.1.1` | `8.0.0` | `11.3.2` | `3.22.1` | | [cuda12.1.1-base-ubuntu22.04-optix8.0.0-geant411.3.2-cmake3.22.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
+| `release` | `ubuntu26.04` | `13.4.1` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.4.1-release-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `release` | `ubuntu26.04` | `13.3.0` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.3.0-release-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `release` | `ubuntu24.04` | `13.0.3` | `9.0.0` | `11.4.2` | `4.2.1` | `latest` | [cuda13.0.3-release-ubuntu24.04-optix9.0.0-geant411.4.2-cmake4.2.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
+| `release` | `ubuntu24.04` | `12.5.1` | `9.0.0` | `11.4.1` | `3.28.3` | | [cuda12.5.1-release-ubuntu24.04-optix9.0.0-geant411.4.1-cmake3.28.3](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `release` | `ubuntu22.04` | `12.1.1` | `8.0.0` | `11.3.2` | `3.22.1` | | [cuda12.1.1-release-ubuntu22.04-optix8.0.0-geant411.3.2-cmake3.22.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
+| `develop` | `ubuntu26.04` | `13.4.1` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.4.1-develop-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
+| `develop` | `ubuntu26.04` | `13.3.0` | `9.1.0` | `11.4.2` | `4.3.4` | | [cuda13.3.0-develop-ubuntu26.04-optix9.1.0-geant411.4.2-cmake4.3.4](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `develop` | `ubuntu24.04` | `13.0.3` | `9.0.0` | `11.4.2` | `4.2.1` | `develop` | [cuda13.0.3-develop-ubuntu24.04-optix9.0.0-geant411.4.2-cmake4.2.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `develop` | `ubuntu24.04` | `12.5.1` | `9.0.0` | `11.4.1` | `3.28.3` | | [cuda12.5.1-develop-ubuntu24.04-optix9.0.0-geant411.4.1-cmake3.28.3](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |
 | `develop` | `ubuntu22.04` | `12.1.1` | `8.0.0` | `11.3.2` | `3.22.1` | | [cuda12.1.1-develop-ubuntu22.04-optix8.0.0-geant411.3.2-cmake3.22.1](https://github.com/BNLNPPS/simphony/pkgs/container/simphony) |

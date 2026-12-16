@@ -118,7 +118,14 @@ jobs:
       matrix:
         target: [release, develop]
         config: &build_configs
-          - os: ubuntu26.04
+          - &cuda_13_4_1
+            os: ubuntu26.04
+            cuda_version: 13.4.1
+            optix_version: 9.1.0
+            geant4_version: 11.4.2
+            cmake_version: 4.3.4
+          - &cuda_13_3_0
+            os: ubuntu26.04
             cuda_version: 13.3.0
             optix_version: 9.1.0
             geant4_version: 11.4.2
@@ -204,13 +211,9 @@ jobs:
         target: [release, develop]
         config: *build_configs
         exclude:
-          # The gpu runner driver does not support the ubuntu26.04/CUDA 13.3.0 image yet.
-          - config:
-              os: ubuntu26.04
-              cuda_version: 13.3.0
-              optix_version: 9.1.0
-              geant4_version: 11.4.2
-              cmake_version: 4.3.4
+          # The GPU runner needs a newer driver for these OptiX 9.1 builds.
+          - config: *cuda_13_4_1
+          - config: *cuda_13_3_0
 
     steps:
       - name: Define environment variables
