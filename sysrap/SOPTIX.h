@@ -1,16 +1,4 @@
 #pragma once
-/**
-SOPTIX.h : top level coordinator of triangulated raytrace render
-=================================================================
-
-envvars
---------
-
-SOPTIX__HANDLE
-
-
-
-**/
 
 #include "SOPTIX_Accel.h"
 #include "SOPTIX_Context.h"
@@ -27,6 +15,19 @@ SOPTIX__HANDLE
 #include "spath.h"
 #include "ssys.h"
 
+/**
+ * @brief Renders the triangle meshes in an SGLM scene with OptiX.
+ *
+ * SOPTIX_Scene uploads each SMeshGroup through SCUDA_MeshGroup.
+ * SOPTIX_MeshGroup builds one geometry acceleration structure (GAS) from
+ * the triangle build inputs for its mesh parts. SOPTIX_Scene combines
+ * their placements in an instance acceleration structure (IAS).
+ * `SOPTIX__HANDLE` selects the full IAS by default (-1), or one GAS by index.
+ *
+ * SOPTIX_Module loads `SOPTIX.ptx` for SOPTIX_Pipeline. SOPTIX_SBT binds
+ * its hit programs to the mesh buffers. render() passes the camera and
+ * output pixel buffer to the device through SOPTIX_Params.
+ */
 struct SOPTIX
 {
     static constexpr const char* __HANDLE = "SOPTIX__HANDLE" ;

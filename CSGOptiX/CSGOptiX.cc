@@ -79,32 +79,6 @@ int CSGOptiX::Version()
 }
 
 
-/**
-CSGOptiX::RenderMain CSGOptiX::SimtraceMain CSGOptiX::SimulateMain
----------------------------------------------------------------------
-
-These three mains are use by the minimal main tests:
-
-+-------------+---------------------------+---------------------+
-|  script     | mains                     | notes               |
-+=============+===========================+=====================+
-| cxr_min.sh  | tests/CSGOptiXRMTest.cc   | minimal render      |
-+-------------+---------------------------+---------------------+
-| cxt_min.sh  | tests/CSGOptiXTMTest.cc   | minimal simtrace    |
-+-------------+---------------------------+---------------------+
-| cxs_min.sh  | tests/CSGOptiXSMTest.cc   | minimal simulate    |
-+-------------+---------------------------+---------------------+
-
-Note that SEvt setup and frame hookup formerly
-done in the main is now moved into CSGFoundry::AfterLoadOrCreate
-and invokation of SEvt::beginOfEvent SEvt::endOfEvent is done from
-QSim
-
-Note that currently rendering persisting does not use SEvt in the
-same way as simtrace and simulate, but it could do in future.
-
-**/
-
 int CSGOptiX::RenderMain() // static
 {
     SEventConfig::SetRGModeRender();

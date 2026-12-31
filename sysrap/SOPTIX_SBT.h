@@ -104,31 +104,13 @@ inline void SOPTIX_SBT::initMiss()
     sbt.missRecordCount = 1 ;
 }
 
-
 /**
-SOPTIX_SBT::initHitgroup
--------------------------
-
-HMM: with analytic geometry have "boundary" that
-comes from the CSGNode. To do that with triangles
-need to plant the boundary indices into HitgroupData.
-That means need hitgroup records for each sub-SMesh
-(thats equivalent to each CSGPrim)
-
-TODO: check this labelling
-
-Need nested loop like CSGOptiX/SBT.cc SBT::createHitgroup::
-
-     GAS
-        BuildInput       (actually 1:1 with GAS for analytic)
-           sub-SMesh
-
-So need access to scene data to form the SBT
-
-NB this uses CPU/GPU types defined in SOPTIX_Binding.h
-
-**/
-
+ * @brief Uploads one hitgroup record per triangle build input.
+ *
+ * Records follow scene mesh-group order, then part order within each group,
+ * so the instance SBT offsets select the corresponding records. Each record
+ * points to that part's vertices, normals, and triangle indices.
+ */
 inline void SOPTIX_SBT::initHitgroup()
 {
     bool DUMP = ssys::getenvbool(__initHitgroup_DUMP) ;

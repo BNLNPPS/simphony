@@ -8,22 +8,6 @@
 #include "QUDARAP_API_EXPORT.hh"
 #include "plog/Severity.h"
 
-/**
-QSim
-======
-
-The canonical QSim instance is instanciated with CSGOptiX::CSGOptiX
-
-QSim is mostly constant and needs initializing once only, as
-it corresponds to physics and fixed parameters of the detector,
-making it analogous to the CSGFoundry geometry.
-
-Contrast with the QEvt with a very different event-by-event lifecycle
-
-HMM : MOST OF THIS API IS FOR TESTING ONLY  : TODO: Move lots to QSimTest perhaps ?
-
-**/
-
 struct NP ;
 struct SSim ;
 struct SEvt ;
@@ -57,6 +41,21 @@ union  quad ;
 
 struct SSimulator ;
 
+/**
+ * @brief Prepares the device-side qsim context used for optical transport.
+ *
+ * UploadComponents() prepares resources that can be reused across events.
+ * QBnd uses QTex to store boundary properties on a common wavelength grid.
+ * QProp uploads tables with a separate grid for each property. On the GPU,
+ * qprop finds the enclosing bin by binary search and interpolates linearly.
+ * QCerenkov connects the boundary and property data to the Cerenkov sampler.
+ * When scintillation data are present, QScint uploads an inverse CDF texture
+ * for sampling emission wavelengths. QRng supplies the Philox parameters.
+ *
+ * QEvt connects the host event (SEvt) to the device buffers for gensteps,
+ * seeds, and photons. QSim passes those buffers to qsim and requests launches
+ * through its SSimulator.
+ */
 struct QUDARAP_API QSim
 {
     static constexpr const int64_t M = 1000000 ;

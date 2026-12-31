@@ -33,16 +33,26 @@ struct CSGImport ;
 
 #include "CSG_API_EXPORT.hh"
 
+/** Addresses of the immutable CSG arrays uploaded to one CUDA context. */
+struct CSGDeviceGeometry
+{
+    CSGPrim* prim;
+    CSGNode* node;
+    float4*  plan;
+    qat4*    itra;
+};
+
 /**
-CSGFoundry
-============
-
-The purpose of CSGFoundry is to hold the subset of geometry info that is
-needed on GPU in a form suitable for giving to OptiX.
-
-
-::
-
+ * @brief Stores the detector geometry in flat arrays for GPU upload.
+ *
+ * Each placement in `inst` identifies a CSGSolid. The solid's `primOffset`
+ * and `numPrim` select a contiguous range of CSGPrim objects. Each primitive
+ * describes one shape using `numNode` CSGNode objects starting at
+ * `nodeOffset`. Nodes encode leaves such as spheres, Boolean operators,
+ * and lists. Nodes can reference transforms and inverse transforms in
+ * `tran` and `itra`, or a range of planes in `plan` for a convex polyhedron.
+ *
+ * @verbatim
         +-------+     +-------+    +---------+     +--------+       +-------+   +-------+        +------+
         | inst  |     | solid |    |  prim   |     | node   |       | tran  |   | itra  |        | plan |
         +=======+     +=======+    +=========+     +========+       +=======+   +=======+        +======+
@@ -66,45 +76,18 @@ needed on GPU in a form suitable for giving to OptiX.
                                                                     |       |   |       |
                                                                     |       |   |       |
                                                                     +-------+   +-------+
-
-inst
-   array of qat4 with single solid references (gas_idx)
-
-solid
-   references range of prim with (numPrim, primOffset)
-prim
-   references range of node with (numNode, nodeOffset) (roughly corresponds to G4VSolid)
-node
-   references single transform with tranOffset
-   sometimes references range of planes with (planOffset, numPlan)
-   (CSG constituent nodes : sphere, box, boolean operators)
-
-tran
-    array of qat4 node transforms, same size as itra
-itra
-    array of qat4 node inverse transforms, same size as tran
-plan
-    array of float4 planes
-
-
-
-TODO: Remove SGeo pure virtual base struct
-------------------------------------------
-
-The SGeo base now only provides a narrow compatibility protocol for geometry
-queries. SEvt frame access has moved to SSim/stree.
-
-**/
-
-/** Addresses of the immutable CSG arrays uploaded to one CUDA context. */
-struct CSGDeviceGeometry
-{
-    CSGPrim* prim;
-    CSGNode* node;
-    float4*  plan;
-    qat4*    itra;
-};
-
+ * @endverbatim
+ *
+ * getPrimSpec() exposes a solid's primitive bounding boxes and shader
+ * binding table offsets for the OptiX custom-primitive build input.
+ *
+ * CSGMaker constructs geometry, CSGCopy copies selected geometry, and
+ * CSGTarget resolves placement transforms and frame extents. To investigate
+ * an intersection on the CPU, use CSGQuery to select a primitive and query
+ * its distance or ray intersection. The shared intersection code starts at
+ * `intersect_prim` in `csg_intersect_tree.h`. The CSGScanTest executable
+ * shows how to scan a solid with a set of test rays.
+ */
 struct CSG_API CSGFoundry : public SGeo
 {
     static const plog::Severity LEVEL ;
