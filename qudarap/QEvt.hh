@@ -2,8 +2,10 @@
 
 #include <cuda_runtime_api.h>
 #include <memory>
+#include <utility>
 
 struct sevent ;
+struct SEventRange;
 struct quad4 ;
 struct sphoton ;
 struct salloc ;
@@ -114,6 +116,8 @@ private:
 
     std::unique_ptr<NP>                           input_photon;
     std::unique_ptr<sphoton, decltype(&cudaFree)> d_input_photon{nullptr, cudaFree};
+    std::unique_ptr<SEventRange, decltype(&cudaFree)> d_event_ranges{nullptr, cudaFree};
+    size_t event_range_capacity = 0;
 
   public:
     int               upload_count ;
@@ -132,6 +136,8 @@ public:
   int setGenstepUpload_NP(const NP* gs);
   int setGenstepUpload_NP(const NP* gs, const sslice* sl);
   unsigned long long get_photon_slot_offset() const;
+  void uploadEventRanges(const std::vector<std::pair<int, size_t>>& events, size_t total_photons);
+  NP* gatherEventHits(size_t offset, size_t count) const;
   void clear();
 
 private:
@@ -204,8 +210,8 @@ public:
 
 private:
     NP*      gatherComponent_(unsigned comp) const ;
-    NP*      gatherHit_() const ;
-    NP*      gatherHitLite_() const ;
+    NP*      gatherHit_(sevent* source) const;
+    NP*      gatherHitLite_(sevent* source) const;
 public:
 
     template<typename T>

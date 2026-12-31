@@ -376,7 +376,8 @@ static __forceinline__ __device__ void simulate( const uint3& launch_idx, const 
     const quad6& gs = evt->genstep[genstep_idx] ;
     // genstep needs the raw index, from zero for each genstep slice sub-launch
 
-    unsigned long long photon_idx = params.photon_slot_offset + idx ;
+    const SEventRange range = evt->event_range(idx);
+    unsigned long long photon_idx = params.photon_slot_offset + idx - range.photon_begin;
     // 2025/10/20 change from unsigned to avoid clocking photon_idx and duplicating
     //
     // rng_state access and array recording needs the absolute photon_idx
@@ -386,7 +387,7 @@ static __forceinline__ __device__ void simulate( const uint3& launch_idx, const 
     qsim* sim = params.sim ;
 
     RNG rng ;
-    sim->rng->init( rng, sim->evt->index, photon_idx );
+    sim->rng->init(rng, range.event_index, photon_idx);
 
     sctx ctx = {} ;
     ctx.evt = evt ;   // sevent.h
@@ -442,7 +443,7 @@ static __forceinline__ __device__ void simulate( const uint3& launch_idx, const 
         }
 
 #ifdef SIMPHONY_RNG_REBUILD
-        sim->rng->init( rng, sim->evt->index, photon_idx );
+        sim->rng->init(rng, range.event_index, photon_idx);
         skipahead( (unsigned long long)( rng_p - ( ( rng.ctr.x << 2 ) | ( rng.STATE & 3u ) ) ), &rng ) ;
 #endif
 

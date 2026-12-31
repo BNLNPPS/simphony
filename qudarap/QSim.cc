@@ -522,6 +522,20 @@ static void ClearRejectedEvent(SEvt* event)
     event->reset_counter();
 }
 
+void QSim::setEventBatch(const std::vector<std::pair<int, size_t>>& events)
+{
+    if (!SEventConfig::IsMinimal())
+        throw std::invalid_argument("GPU event batches require Minimal event mode");
+    if (events.size() < 2 || !batch_events.empty())
+        throw std::invalid_argument("Expected a new batch of at least two events");
+    batch_events = events;
+}
+
+std::vector<std::unique_ptr<NP>> QSim::takeBatchHits()
+{
+    return std::move(batch_hits);
+}
+
 double QSim::simulate(int eventID, bool reset_)
 {
     EventTimingProfile::SetTag(eventID, "A%0.3d_");
@@ -558,9 +572,16 @@ double QSim::simulate(int eventID, bool reset_)
     try
     {
         tot_ph_0 = SGenstep::GetGenstepSlices(igs_slice, igs, max_slot, sev->evt->max_genstep);
+        if (!batch_events.empty())
+        {
+            if (igs_slice.size() != 1 || eventID != batch_events.front().first)
+                throw std::invalid_argument("A GPU batch needs one launch under its first event ID");
+            qev->uploadEventRanges(batch_events, tot_ph_0);
+        }
     }
-    catch (const std::length_error&)
+    catch (const std::logic_error&)
     {
+        batch_events.clear();
         ClearRejectedEvent(sev);
         throw;
     }
@@ -629,7 +650,18 @@ double QSim::simulate(int eventID, bool reset_)
 
         const EventTimingSample t_POST = EventTimingProfile::Mark("QSim__simulate_POST");
 
-        sev->gather();  // gather into *fold* just added to *topfold*
+        if (batch_events.empty())
+            sev->gather();
+        else
+        {
+            batch_hits.reserve(batch_events.size());
+            size_t offset = 0;
+            for (const auto& event : batch_events)
+            {
+                batch_hits.emplace_back(qev->gatherEventHits(offset, event.second));
+                offset += event.second;
+            }
+        }
 
         const EventTimingSample t_DOWN = EventTimingProfile::Mark("QSim__simulate_DOWN");
 
@@ -677,8 +709,24 @@ double QSim::simulate(int eventID, bool reset_)
 
     const EventTimingSample t_PCAT = EventTimingProfile::Mark("QSim__simulate_PCAT");
 
-    int tot_ht = sev->getNumHit() ;  // NB from fold, so requires hits array gathering to be configured to get non-zero
-    std::string counts = sev->getCounts();  // collect counts before reset
+    // Batched hits go straight to the per-event results instead of the SEvt fold.
+    int64_t     tot_ht = 0;
+    std::string counts;
+    if (batch_events.empty())
+    {
+        tot_ht = sev->getNumHit();
+        counts = sev->getCounts();
+    }
+    else
+    {
+        for (const auto& hits : batch_hits)
+            if (hits)
+                tot_ht += hits->shape[0];
+        counts = EventTimingProfile::Annotation({{"numGenstepCollected", sev->getNumGenstepCollected()},
+                                                 {"numPhotonCollected", tot_ph},
+                                                 {"numHit", tot_ht},
+                                                 {"numEvents", batch_events.size()}});
+    }
 
     LOG_IF(info, SEvt::MINIMAL)
         << " eventID " << eventID
@@ -959,6 +1007,8 @@ to enable copying from the gathered arrays into non-Opticks collections.
 void QSim::reset(int eventID)
 {
     EventTimingProfile::Mark("QSim__reset_HEAD");
+    batch_events.clear();
+    batch_hits.clear();
     qev->clear();
     sev->endOfEvent(eventID);
     LOG_IF(info, SEvt::LIFECYCLE) << "] eventID " << eventID ;

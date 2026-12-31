@@ -282,6 +282,11 @@ void QEvt::clear()
 {
     delete gs ;
     gs = nullptr ;
+    if (d_event_ranges)
+    {
+        evt->event_ranges = nullptr;
+        evt->num_event_ranges = 0;
+    }
     input_photon.reset();
     if (d_input_photon)
     {
@@ -289,6 +294,37 @@ void QEvt::clear()
         d_input_photon.reset();
     }
     photon_slot_offset = 0;
+}
+
+void QEvt::uploadEventRanges(const std::vector<std::pair<int, size_t>>& events, size_t total_photons)
+{
+    if (total_photons > evt->max_slot || total_photons > std::numeric_limits<unsigned>::max())
+        throw std::length_error("Event batch exceeds launch capacity");
+
+    std::vector<SEventRange> ranges;
+    ranges.reserve(events.size());
+    size_t offset = 0;
+    for (const auto& [id, count] : events)
+    {
+        if (id < 0 || count == 0 || count > total_photons - offset)
+            throw std::invalid_argument("Invalid event ID or photon count in GPU batch");
+        ranges.push_back({static_cast<unsigned>(offset), SEventConfig::EventIndex(id)});
+        offset += count;
+    }
+    if (offset != total_photons)
+        throw std::invalid_argument("GPU batch photon count differs from genstep total");
+
+    const size_t bytes = ranges.size() * sizeof(SEventRange);
+    if (event_range_capacity < ranges.size())
+    {
+        SEventRange* device = nullptr;
+        QUDA_CHECK(cudaMalloc(&device, bytes));
+        d_event_ranges.reset(device);
+        event_range_capacity = ranges.size();
+    }
+    QUDA_CHECK(cudaMemcpy(d_event_ranges.get(), ranges.data(), bytes, cudaMemcpyHostToDevice));
+    evt->event_ranges = d_event_ranges.get();
+    evt->num_event_ranges = static_cast<unsigned>(ranges.size());
 }
 
 
@@ -914,8 +950,7 @@ NP* QEvt::gatherHit() const
     LOG_IF(LEVEL, !has_photon) << " gatherHit called when there is no photon array " ;
     if(!has_photon) return nullptr ;
 
-    evt->num_hit = SU::count_if_sphoton( evt->photon, evt->num_photon, *photon_selector );
-    NP* hit = evt->num_hit > 0 ? gatherHit_() : nullptr ;
+    NP* hit = gatherHit_(evt);
 
     LOG(LEVEL)
         << " evt.photon " << evt->photon
@@ -960,8 +995,7 @@ NP* QEvt::gatherHitLite() const
     LOG_IF(LEVEL, !has_photonlite) << " gatherHitLite called when there is no photonlite array " ;
     if(!has_photonlite) return nullptr ;
 
-    evt->num_hitlite = SU::count_if_sphotonlite( evt->photonlite, evt->num_photonlite, *photonlite_selector );
-    NP* hitlite = evt->num_hitlite > 0 ? gatherHitLite_() : nullptr ;
+    NP* hitlite = gatherHitLite_(evt);
 
     LOG(LEVEL)
         << " evt.photonlite " << evt->photonlite
@@ -1069,21 +1103,19 @@ QEvt::gatherHit_
 
 
 
-NP* QEvt::gatherHit_() const
+NP* QEvt::gatherHit_(sevent* source) const
 {
     LOG_IF(info, LIFECYCLE) ;
 
-    evt->hit = QU::device_alloc<sphoton>( evt->num_hit, "QEvt::gatherHit_:sphoton" );
-
-    SU::copy_if_device_to_device_presized_sphoton( evt->hit, evt->photon, evt->num_photon,  *photon_selector );
-
-    NP* hit = sphoton::zeros( evt->num_hit );
-
-    QU::copy_device_to_host<sphoton>( (sphoton*)hit->bytes(), evt->hit, evt->num_hit );
-
-    QU::device_free<sphoton>( evt->hit );
-
-    evt->hit = nullptr ;
+    source->num_hit = SU::count_if_sphoton(source->photon, source->num_photon, *photon_selector);
+    if (!source->num_hit)
+        return nullptr;
+    source->hit = QU::device_alloc<sphoton>(source->num_hit, "QEvt::gatherHit_:sphoton");
+    SU::copy_if_device_to_device_presized_sphoton(source->hit, source->photon, source->num_photon, *photon_selector);
+    NP* hit = sphoton::zeros(source->num_hit);
+    QU::copy_device_to_host<sphoton>((sphoton*)hit->bytes(), source->hit, source->num_hit);
+    QU::device_free<sphoton>(source->hit);
+    source->hit = nullptr;
 
     LOG(LEVEL) << " hit.sstr " << hit->sstr() ;
 
@@ -1091,25 +1123,40 @@ NP* QEvt::gatherHit_() const
 }
 
 
-NP* QEvt::gatherHitLite_() const
+NP* QEvt::gatherHitLite_(sevent* source) const
 {
     LOG_IF(info, LIFECYCLE) ;
 
-    evt->hitlite = QU::device_alloc<sphotonlite>( evt->num_hitlite, "QEvt::gatherHitLite_:sphotonlite" );
-
-    SU::copy_if_device_to_device_presized_sphotonlite( evt->hitlite, evt->photonlite, evt->num_photonlite,  *photonlite_selector );
-
-    NP* hitlite = sphotonlite::zeros( evt->num_hitlite );
-
-    QU::copy_device_to_host<sphotonlite>( (sphotonlite*)hitlite->bytes(), evt->hitlite, evt->num_hitlite );
-
-    QU::device_free<sphotonlite>( evt->hitlite );
-
-    evt->hitlite = nullptr ;
+    source->num_hitlite = SU::count_if_sphotonlite(source->photonlite, source->num_photonlite, *photonlite_selector);
+    if (!source->num_hitlite)
+        return nullptr;
+    source->hitlite = QU::device_alloc<sphotonlite>(source->num_hitlite, "QEvt::gatherHitLite_:sphotonlite");
+    SU::copy_if_device_to_device_presized_sphotonlite(
+        source->hitlite, source->photonlite, source->num_photonlite, *photonlite_selector);
+    NP* hitlite = sphotonlite::zeros(source->num_hitlite);
+    QU::copy_device_to_host<sphotonlite>((sphotonlite*)hitlite->bytes(), source->hitlite, source->num_hitlite);
+    QU::device_free<sphotonlite>(source->hitlite);
+    source->hitlite = nullptr;
 
     LOG(LEVEL) << " hitlite.sstr " << hitlite->sstr() ;
 
     return hitlite ;
+}
+
+NP* QEvt::gatherEventHits(size_t offset, size_t count) const
+{
+    // Select and merge within event boundaries. Compact hits have no photon
+    // index, and even equal sensor/time keys must stay separate across events.
+    sevent view{};
+    if (SEventConfig::ModeLite())
+    {
+        view.photonlite = evt->photonlite + offset;
+        view.num_photonlite = count;
+        return SEventConfig::ModeMerge() ? PerLaunchMerge<sphotonlite>(&view, 0) : gatherHitLite_(&view);
+    }
+    view.photon = evt->photon + offset;
+    view.num_photon = count;
+    return SEventConfig::ModeMerge() ? PerLaunchMerge<sphoton>(&view, 0) : gatherHit_(&view);
 }
 
 
