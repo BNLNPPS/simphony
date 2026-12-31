@@ -956,6 +956,8 @@ const char* EventTimingRecorder::StateName(State state)
         return "gpu-running";
     case State::CpuPost:
         return "cpu-post";
+    case State::BatchMembers:
+        return "batch-members";
     }
     return "unknown";
 }
@@ -1080,7 +1082,9 @@ void EventTimingRecorder::BeginEvent(int event_id)
 
 void EventTimingRecorder::SubmitGpu(
     std::int64_t num_gensteps,
-    std::int64_t num_photons)
+    std::int64_t num_photons,
+    std::int64_t num_cpu_photons,
+    int          optical_cpu_percent)
 {
     if (!enabled())
         return;
@@ -1090,6 +1094,8 @@ void EventTimingRecorder::SubmitGpu(
     RequireOrdered(row.event_start, sample, "GPU submission");
     row.num_gensteps = num_gensteps;
     row.num_photons = num_photons;
+    row.num_cpu_photons = num_cpu_photons;
+    row.optical_cpu_percent = optical_cpu_percent;
     row.gpu_submit = sample;
     state_ = State::GpuQueued;
 }
@@ -1108,23 +1114,48 @@ EventTimingRecorder::QueuedEvent EventTimingRecorder::DetachQueuedEvent()
     return event;
 }
 
-void EventTimingRecorder::BeginQueuedEvent(QueuedEvent event, int device, const std::string& uuid)
+void EventTimingRecorder::RequireQueuedEvent(const QueuedEvent& event) const
+{
+    RequireOrdered(run_origin_, event.event_start, "queued event origin");
+    RequireOrdered(event.event_start, event.gpu_submit, "queued event submission");
+    RequireOrdered(event.gpu_submit, event.producer_end, "queued event handoff");
+}
+
+void EventTimingRecorder::BeginQueuedEvent(QueuedEvent event, int device, const std::string& uuid, std::size_t batch_size)
 {
     if (!enabled())
         return;
     RequireState(State::Idle, "resume queued event");
-    if (!run_started_ || merged_ || device < 0 || uuid.empty())
-        throw std::logic_error("GPU service timing requires a ready recorder and device");
-    RequireOrdered(run_origin_, event.event_start, "queued event origin");
-    RequireOrdered(event.event_start, event.gpu_submit, "queued event submission");
-    RequireOrdered(event.gpu_submit, event.producer_end, "queued event handoff");
+    if (!run_started_ || merged_ || device < 0 || uuid.empty() || batch_size == 0)
+        throw std::logic_error("GPU service timing requires a ready recorder, device and nonempty batch");
+    RequireQueuedEvent(event);
     auto& row = rows_.emplace_back();
     static_cast<QueuedEvent&>(row) = event;
     row.gpu_device_id = device;
     row.gpu_uuid = uuid;
+    row.gpu_batch_id = event.event_id;
+    row.gpu_batch_size = batch_size;
+    remaining_batch_members_ = batch_size - 1;
     active_event_id_ = event.event_id;
     state_ = State::GpuQueued;
     BeginGpu();
+}
+
+void EventTimingRecorder::AppendBatchMember(const QueuedEvent& event, std::size_t num_gpu_hits, std::size_t num_g4_hits)
+{
+    if (!enabled())
+        return;
+    RequireState(State::BatchMembers, "append batch member");
+    RequireQueuedEvent(event);
+    RequireOrdered(event.producer_end, rows_.back().gpu_start, "batch member handoff");
+    // All members share GPU-thread samples. Producer samples and hits belong to each event.
+    Row row = rows_.back();
+    static_cast<QueuedEvent&>(row) = event;
+    row.num_gpu_hits = num_gpu_hits;
+    row.num_g4_hits = num_g4_hits;
+    rows_.push_back(std::move(row));
+    if (--remaining_batch_members_ == 0)
+        state_ = State::Idle;
 }
 
 void EventTimingRecorder::BeginGpu()
@@ -1162,6 +1193,8 @@ void EventTimingRecorder::SetGpuDevice(int ordinal, const std::string& uuid)
     auto& row = ActiveRow();
     row.gpu_device_id = ordinal;
     row.gpu_uuid = uuid;
+    row.gpu_batch_id = row.event_id;
+    row.gpu_batch_size = 1;
 }
 
 void EventTimingRecorder::SetGpuService(int ordinal, const std::string& uuid,
@@ -1209,7 +1242,7 @@ void EventTimingRecorder::EndEvent(
     row.num_gpu_hits = num_gpu_hits;
     row.num_g4_hits = num_g4_hits;
     row.event_end = sample;
-    state_ = State::Idle;
+    state_ = remaining_batch_members_ ? State::BatchMembers : State::Idle;
     active_event_id_ = -1;
 }
 
@@ -1232,7 +1265,7 @@ std::string EventTimingRecorder::SerializeCsv(const EventTimingMetadata& metadat
            "gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,"
            "cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,"
            "gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,"
-           "gpu_cleanup_end_offset_s,gpu_dispatch\n";
+           "gpu_cleanup_end_offset_s,gpu_dispatch,num_cpu_photons,optical_cpu_percent,gpu_batch_id,gpu_batch_size\n";
 
     const char* mode = DispatchMode(metadata);
     csv << std::setprecision(std::numeric_limits<double>::max_digits10);
@@ -1305,7 +1338,8 @@ std::string EventTimingRecorder::SerializeCsv(const EventTimingMetadata& metadat
                 << Seconds(row.cleanup_end_ns - run_origin_.steady_time_ns) << ',';
         else
             csv << offset(row.gpu_start) << ',' << offset(row.gpu_end) << ',' << offset(row.gpu_release) << ',';
-        csv << CsvField(metadata.gpu_dispatch) << '\n';
+        csv << CsvField(metadata.gpu_dispatch) << ',' << row.num_cpu_photons << ',' << row.optical_cpu_percent << ','
+            << row.gpu_batch_id << ',' << row.gpu_batch_size << '\n';
     }
     return csv.str();
 }
@@ -1329,6 +1363,11 @@ std::string EventTimingRecorder::SerializeManifest(const EventTimingMetadata& me
     manifest.js["random_seed"] = metadata.random_seed;
     manifest.js["gpu_name"] = metadata.gpu_name;
     manifest.js["gpu_dispatch"] = metadata.gpu_dispatch;
+    if (!metadata.optical_cpu_percent.empty())
+        manifest.js["optical_cpu_percent"] = metadata.optical_cpu_percent;
+    manifest.js["gpu_batch_events"] = metadata.gpu_batch_events;
+    manifest.js["gpu_batch_scope"] = "The first dispatched event ID identifies the batch within a run. "
+                                     "Count GPU service and cleanup once per batch. Unassigned events use -1.";
     manifest.js["num_gpus"] = metadata.gpu_devices.size();
     manifest.js["gpu_devices"] = nlohmann::json::array();
     for (const auto& device : metadata.gpu_devices)
@@ -1339,6 +1378,11 @@ std::string EventTimingRecorder::SerializeManifest(const EventTimingMetadata& me
                                         : "direct staging and simulation through synchronization; excludes hit copy and reset";
     manifest.js["gpu_service_scope"] = "staging and simulation through synchronization; host-observed, not hardware utilization";
     manifest.js["gpu_cleanup_scope"] = "service end through hit copy and reset; excludes reply transfer";
+    if (metadata.gpu_batch_events > 1)
+    {
+        manifest.js["gpu_call_scope"] = "GPU worker staging, simulation, per-event hit selection and synchronization";
+        manifest.js["gpu_cleanup_scope"] = "collect event results and reset the GPU worker after synchronization";
+    }
     manifest.js["gpu_device_id"] = metadata.gpu_device_id;
     manifest.js["gpu_memory_bytes"] = metadata.gpu_memory_bytes;
     manifest.js["cuda_driver_version"] = metadata.cuda_driver_version;

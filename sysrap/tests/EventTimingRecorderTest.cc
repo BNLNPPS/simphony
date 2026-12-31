@@ -166,7 +166,8 @@ void TestGoldenCsvAndManifest(const fs::path& directory)
         "process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,"
         "thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,"
         "cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,"
-        "gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch";
+        "gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch,"
+        "num_cpu_photons,optical_cpu_percent,gpu_batch_id,gpu_batch_size";
     assert(header == expected_header);
 
     const auto row = ReadSingleRow(output);
@@ -176,6 +177,8 @@ void TestGoldenCsvAndManifest(const fs::path& directory)
     assert(row.at("primary_particle") == "mu-");
     assert(row.at("num_gensteps") == "4");
     assert(row.at("num_photons") == "500");
+    assert(row.at("num_cpu_photons") == "0" && row.at("optical_cpu_percent") == "-1");
+    assert(row.at("gpu_batch_id") == "-1" && row.at("gpu_batch_size") == "0");
     assert(row.at("num_gpu_hits") == "25");
     assert(row.at("num_g4_hits") == "7");
 
@@ -422,6 +425,25 @@ void FinishWorkerEvent(EventTimingRecorder& recorder, int event_id)
     recorder.EndEvent(25, 7);
 }
 
+std::vector<std::unordered_map<std::string, std::string>> ReadRows(const fs::path& output)
+{
+    std::ifstream csv(output);
+    std::string   header, line;
+    assert(static_cast<bool>(std::getline(csv, header)));
+    const auto                                                names = Split(header, ',');
+    std::vector<std::unordered_map<std::string, std::string>> rows;
+    while (std::getline(csv, line))
+    {
+        const auto values = Split(line, ',');
+        assert(values.size() == names.size());
+        std::unordered_map<std::string, std::string> row;
+        for (std::size_t i = 0; i < names.size(); ++i)
+            row.emplace(names[i], values[i]);
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
 void TestSharedOriginWorkerMerge(const fs::path& directory)
 {
     const auto output = directory / "merged.csv";
@@ -452,20 +474,7 @@ void TestSharedOriginWorkerMerge(const fs::path& directory)
     metadata.torch_seed = 0;
     master.Write(metadata);
 
-    std::ifstream csv(output);
-    std::string   header, line;
-    assert(static_cast<bool>(std::getline(csv, header)));
-    const auto                                                names = Split(header, ',');
-    std::vector<std::unordered_map<std::string, std::string>> rows;
-    while (std::getline(csv, line))
-    {
-        const auto values = Split(line, ',');
-        assert(values.size() == names.size());
-        std::unordered_map<std::string, std::string> row;
-        for (std::size_t i = 0; i < names.size(); ++i)
-            row.emplace(names[i], values[i]);
-        rows.push_back(std::move(row));
-    }
+    const auto rows = ReadRows(output);
     assert(rows.size() == 2);
     for (int i = 0; i < 2; ++i)
     {
@@ -490,7 +499,7 @@ void TestSharedOriginWorkerMerge(const fs::path& directory)
     ExpectMergeError([&] { first.BeginEvent(2); });
 }
 
-void TestQueuedEvent(const fs::path& directory)
+void TestQueuedEvent(const fs::path& directory, bool batch)
 {
     const auto output = directory / "queued.csv";
     SetSequence({TimedSample(100, 0, 0), TimedSample(200, 10, 5), TimedSample(300, 20, 9),
@@ -503,26 +512,51 @@ void TestQueuedEvent(const fs::path& directory)
     producer.BeginRunFrom(master);
     gpu.BeginRunFrom(master);
     producer.BeginEvent(7);
-    producer.SubmitGpu(3, 42);
+    producer.SubmitGpu(3, 42, 42, 50);
     auto first = producer.DetachQueuedEvent();
     // This producer can fill the next event before any GPU has started event 7.
     producer.BeginEvent(8);
-    producer.SubmitGpu(2, 30);
+    producer.SubmitGpu(2, 30, 10, 25);
     auto second = producer.DetachQueuedEvent();
     assert(second.event_id == 8);
-    gpu.BeginQueuedEvent(first, 1, "GPU-test");
+    gpu.BeginQueuedEvent(first, 1, "GPU-test", batch ? 2 : 1);
     gpu.EndGpu();
     gpu.ReleaseGpu();
     gpu.EndEvent(5, 2);
+    if (batch)
+    {
+        ExpectMergeError([&] { master.Merge(gpu); });
+        auto late = second;
+        late.producer_end.steady_time_ns = 650;
+        ExpectMergeError([&] { gpu.AppendBatchMember(late, 4, 3); });
+        gpu.AppendBatchMember(second, 4, 3);
+    }
+    ExpectMergeError([&] { gpu.AppendBatchMember(second, 4, 3); });
     master.Merge(producer);
     master.Merge(gpu);
     auto metadata = Metadata();
     metadata.num_threads = 4;
     metadata.gpu_dispatch = "threads";
+    metadata.gpu_batch_events = batch ? 2 : 1;
     metadata.gpu_devices = {{0, "GPU-0", "", 0}, {1, "GPU-test", "", 0}};
     master.Write(metadata);
 
-    const auto row = ReadSingleRow(output);
+    const auto rows = ReadRows(output);
+    assert(rows.size() == (batch ? 2u : 1u));
+    const auto& row = rows.front();
+    assert(row.at("gpu_batch_id") == "7" && row.at("gpu_batch_size") == std::to_string(rows.size()));
+    assert(row.at("num_cpu_photons") == "42" && row.at("optical_cpu_percent") == "50");
+    if (batch)
+    {
+        const auto& other = rows.back();
+        assert(other.at("event_id") == "8" && other.at("num_photons") == "30");
+        assert(other.at("num_cpu_photons") == "10" && other.at("optical_cpu_percent") == "25");
+        assert(other.at("num_gpu_hits") == "4" && other.at("num_g4_hits") == "3");
+        AssertNear(std::stod(other.at("cpu_end_time_offset_s")), 450e-9);
+        for (const char* field : {"gpu_batch_id", "gpu_batch_size", "gpu_device_id", "gpu_service_start_offset_s",
+                                  "gpu_service_end_offset_s", "gpu_cleanup_end_offset_s", "end_offset_s"})
+            assert(row.at(field) == other.at(field));
+    }
     assert(row.at("event_id") == "7" && row.at("worker_id") == "3");
     assert(row.at("dispatch_mode") == "asynchronous" && row.at("gpu_device_id") == "1");
     assert(row.at("gpu_dispatch") == "threads");
@@ -657,7 +691,8 @@ int main()
     TestGpuReleaseClockInversion(directory);
     TestSharedOriginWorkerMerge(directory);
     TestWorkerMergeGuards(directory);
-    TestQueuedEvent(directory);
+    TestQueuedEvent(directory, false);
+    TestQueuedEvent(directory, true);
 
     fs::remove_all(directory);
     return 0;

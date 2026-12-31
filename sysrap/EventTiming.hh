@@ -437,6 +437,10 @@ struct EventTimingMetadata
     long torch_seed{-1};
     /** Geant4 run number for this file of event-local IDs. */
     int run_id{-1};
+    /** Configured CPU shares repeated by event ID, empty when no split is requested. */
+    std::vector<int> optical_cpu_percent;
+    /** Maximum number of charged events submitted together to one GPU. */
+    int gpu_batch_events{1};
 };
 
 /**
@@ -467,6 +471,8 @@ class SYSRAP_API EventTimingRecorder
         int               worker_id{-1};
         std::int64_t      num_gensteps{0};
         std::int64_t      num_photons{0};
+        std::int64_t      num_cpu_photons{0};
+        int               optical_cpu_percent{-1};
         EventTimingSample event_start;
         EventTimingSample gpu_submit;
         EventTimingSample producer_end;
@@ -474,8 +480,10 @@ class SYSRAP_API EventTimingRecorder
 
     /** Release the producer recorder for its next event after SubmitGpu(). */
     QueuedEvent DetachQueuedEvent();
-    /** Continue the detached event on this GPU service thread's idle recorder. */
-    void BeginQueuedEvent(QueuedEvent event, int device, const std::string& uuid);
+    /** Start a GPU batch with its first event. Complete this event with EndEvent(). */
+    void BeginQueuedEvent(QueuedEvent event, int device, const std::string& uuid, std::size_t batch_size = 1);
+    /** Complete each remaining event using the same service and cleanup samples. */
+    void AppendBatchMember(const QueuedEvent& event, std::size_t num_gpu_hits, std::size_t num_g4_hits);
 
     /** Callback used to inject deterministic timing samples in tests. */
     using SampleProvider = EventTimingSample (*)(EventTimingCapture);
@@ -525,10 +533,13 @@ class SYSRAP_API EventTimingRecorder
      *
      * @param num_gensteps number of gensteps submitted for transport
      * @param num_photons number of optical photons submitted for transport
+     * @param num_cpu_photons number of optical photons assigned to Geant4
+     * @param optical_cpu_percent requested CPU share for this event, or -1 when unspecified
      * @throws std::logic_error unless CPU pre-processing is active or when the
      * timestamp precedes the event start
      */
-    void SubmitGpu(std::int64_t num_gensteps, std::int64_t num_photons);
+    void SubmitGpu(std::int64_t num_gensteps, std::int64_t num_photons,
+                   std::int64_t num_cpu_photons = 0, int optical_cpu_percent = -1);
     /**
      * Marks the beginning of GPU execution after any queue delay.
      *
@@ -593,13 +604,17 @@ class SYSRAP_API EventTimingRecorder
         /** GPU execution is active. */
         GpuRunning,
         /** GPU execution ended and CPU post-processing is active. */
-        CpuPost
+        CpuPost,
+        /** Service samples are complete and more event-local results are due. */
+        BatchMembers
     };
 
     /** Captured boundaries and workload counts for one completed event. */
     struct Row : QueuedEvent
     {
         int               gpu_device_id{-1};
+        int               gpu_batch_id{-1};
+        std::size_t       gpu_batch_size{0};
         std::string       gpu_uuid;
         std::int64_t      service_start_ns{0}, service_end_ns{0}, cleanup_end_ns{0};
         bool              helper_service{false};
@@ -617,6 +632,7 @@ class SYSRAP_API EventTimingRecorder
     Row& ActiveRow();
     const Row& ActiveRow() const;
     void RequireState(State expected, std::string_view operation) const;
+    void RequireQueuedEvent(const QueuedEvent& event) const;
     void RequireOrdered(
         const EventTimingSample& begin,
         const EventTimingSample& end,
@@ -631,6 +647,7 @@ class SYSRAP_API EventTimingRecorder
     bool                  merged_{false};
     int                   worker_id_{-1};
     int                   active_event_id_{-1};
+    std::size_t           remaining_batch_members_{0};
     EventTimingSample     run_origin_;
     std::vector<Row>      rows_;
 };
