@@ -105,12 +105,12 @@ struct QUDARAP_API QSim
     dim3 threadsPerBlock ;
 
 private:
-    std::vector<std::pair<int, size_t>> batch_events;
-    std::vector<std::unique_ptr<NP>>    batch_hits;
-
     QSim();
     void init();
     void requireScint(const char *caller) const;
+
+    std::vector<std::pair<int, size_t>> batch_events;
+    std::vector<std::unique_ptr<NP>>    batch_hits;
 
     static constexpr const char* _QSim__REQUIRE_PMT = "QSim__REQUIRE_PMT" ;
     static const bool   REQUIRE_PMT;

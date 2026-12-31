@@ -117,7 +117,7 @@ private:
     std::unique_ptr<NP>                           input_photon;
     std::unique_ptr<sphoton, decltype(&cudaFree)> d_input_photon{nullptr, cudaFree};
     std::unique_ptr<SEventRange, decltype(&cudaFree)> d_event_ranges{nullptr, cudaFree};
-    size_t event_range_capacity = 0;
+    size_t                                            event_range_capacity = 0;
 
   public:
     int               upload_count ;
@@ -210,10 +210,10 @@ public:
 
 private:
     NP*      gatherComponent_(unsigned comp) const ;
-    NP*      gatherHit_(sevent* source) const;
-    NP*      gatherHitLite_(sevent* source) const;
-public:
+    NP* gatherHit_(sevent* source) const;
+    NP* gatherHitLite_(sevent* source) const;
 
+  public:
     template<typename T>
     static NP*       PerLaunchMerge(sevent* evt, cudaStream_t stream );
 

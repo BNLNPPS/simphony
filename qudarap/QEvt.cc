@@ -327,10 +327,6 @@ void QEvt::uploadEventRanges(const std::vector<std::pair<int, size_t>>& events, 
     evt->num_event_ranges = static_cast<unsigned>(ranges.size());
 }
 
-
-
-
-
 /**
 QEvt::setGenstepUpload
 ---------------------------
@@ -1101,8 +1097,6 @@ QEvt::gatherHit_
 
 **/
 
-
-
 NP* QEvt::gatherHit_(sevent* source) const
 {
     LOG_IF(info, LIFECYCLE) ;
@@ -1121,7 +1115,6 @@ NP* QEvt::gatherHit_(sevent* source) const
 
     return hit ;
 }
-
 
 NP* QEvt::gatherHitLite_(sevent* source) const
 {
@@ -1158,8 +1151,6 @@ NP* QEvt::gatherEventHits(size_t offset, size_t count) const
     view.num_photon = count;
     return SEventConfig::ModeMerge() ? PerLaunchMerge<sphoton>(&view, 0) : gatherHit_(&view);
 }
-
-
 
 /**
 QEvt::PerLaunchMerge
