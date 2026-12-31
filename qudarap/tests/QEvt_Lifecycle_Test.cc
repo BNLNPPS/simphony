@@ -180,6 +180,53 @@ static int CheckCompactInput()
     return 0;
 }
 
+static int CheckBatchRetry()
+{
+    SEventConfig::SetMaxSlot(5);
+    SEventConfig::SetMaxGenstep(2);
+    SEventConfig::SetModeLite(1);
+    SEventConfig::SetModeMerge(1);
+    SEventConfig::SetMergeWindow(1.f);
+    SEventConfig::SetMinimal();
+    SEvt*                     sev = SEvt::Create_EGPU();
+    QSim*                     sim = QSim::Create();
+    const std::unique_ptr<NP> gensteps(SEvent::MakeCountGenstep({2, 3}, nullptr));
+    sev->addGenstep(gensteps.get());
+    sim->setEventBatch({{8, 2}, {3, 2}});
+    try
+    {
+        sim->simulate(8, false);
+        throw std::runtime_error("Accepted a batch with an incorrect photon total");
+    }
+    catch (const std::invalid_argument&)
+    {
+        if (sev->haveGenstepVec() || sim->qev->upload_count != 0)
+            throw std::runtime_error("Rejected batch retained gensteps or uploaded data");
+    }
+
+    // No OptiX launcher here. Preload the persistent buffer with identical
+    // sensor/time hits, which must only merge within each source event.
+    sim->qev->setGenstepUpload_NP(gensteps->copy());
+    sim->qev->clear();
+    sphotonlite photons[5]{};
+    for (auto& photon : photons)
+        photon.init(1, 0.5f, SEventConfig::HitMask());
+    QUDA_CHECK(cudaMemcpy(sev->evt->photonlite, photons, sizeof(photons), cudaMemcpyHostToDevice));
+    sev->addGenstep(gensteps.get());
+    sim->setEventBatch({{8, 2}, {3, 3}});
+    sim->simulate(8, false);
+    const auto hits = sim->takeBatchHits();
+    sim->reset(8);
+    if (sev->evt->num_event_ranges || sev->evt->event_ranges || hits.size() != 2)
+        throw std::runtime_error("Invalid batch state after reset");
+    for (size_t i = 0; i < hits.size(); ++i)
+    {
+        if (!hits[i] || hits[i]->num_items() != 1 || reinterpret_cast<const sphotonlite*>(hits[i]->bytes())->hitcount() != i + 2)
+            throw std::runtime_error("Compact hits were merged across event boundaries");
+    }
+    return 0;
+}
+
 static int CheckSimtraceRetry()
 {
     SEventConfig::SetMaxSlot(10);
@@ -278,6 +325,8 @@ int main(int argc, char** argv)
         return CheckSlotCapacity();
     if (argc > 1 && std::string_view(argv[1]) == "--compact-input")
         return CheckCompactInput();
+    if (argc > 1 && std::string_view(argv[1]) == "--batch-retry")
+        return CheckBatchRetry();
     if (argc > 1 && std::string_view(argv[1]) == "--simtrace-retry")
         return CheckSimtraceRetry();
 

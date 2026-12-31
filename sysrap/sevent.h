@@ -101,6 +101,12 @@ struct sphotonlite ;
 #include "NP.hh"
 #endif
 
+struct SEventRange
+{
+    unsigned photon_begin;
+    int      event_index;
+};
+
 struct sevent
 {
     static constexpr int64_t M = 1000000 ;
@@ -191,6 +197,28 @@ struct sevent
     quad4*   simtrace ;   //QEvt::device_alloc_simtrace
     quad4*   aux ;
     quad6*   sup ;
+
+    const SEventRange* event_ranges;
+    unsigned           num_event_ranges;
+
+    // The launch slot indexes device buffers. Each optical event keeps its
+    // original RNG stream and its own zero-based photon numbering.
+    SEVENT_METHOD SEventRange event_range(unsigned slot) const
+    {
+        if (num_event_ranges == 0)
+            return {0, index};
+        unsigned first = 0;
+        unsigned last = num_event_ranges;
+        while (first + 1 < last)
+        {
+            unsigned mid = first + (last - first) / 2;
+            if (event_ranges[mid].photon_begin <= slot)
+                first = mid;
+            else
+                last = mid;
+        }
+        return event_ranges[first];
+    }
 
     //] counts and pointers
 
@@ -532,6 +560,8 @@ configured maxima and then reused for each launch
 SEVENT_METHOD void sevent::zero()
 {
     index = 0 ;
+    event_ranges = nullptr;
+    num_event_ranges = 0;
 
     //num_slot = 0 ;
     num_curand = 0 ;

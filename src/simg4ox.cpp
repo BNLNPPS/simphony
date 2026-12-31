@@ -1,4 +1,5 @@
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <stdexcept>
@@ -86,6 +87,14 @@ int main(int argc, char** argv)
         .default_value(3600.0)
         .scan<'g', double>();
     program.add_argument("--list-gpus").help("print CUDA-visible devices as JSON and exit").flag();
+    program.add_argument("--gpu-batch-events")
+        .help("maximum charged events per GPU batch (threads dispatch, Minimal output)")
+        .default_value(1)
+        .scan<'i', int>();
+    program.add_argument("--optical-cpu-percent")
+        .help("Geant4 share of charged optical photons (0-100, threads dispatch), repeated by event ID")
+        .nargs(argparse::nargs_pattern::at_least_one)
+        .scan<'i', int>();
 
     program.add_argument("--no-cpu-recorder")
         .help("disable the full CPU SEvt history recorder for a matched serial/MT optical torch comparison")
@@ -173,6 +182,22 @@ int main(int argc, char** argv)
     }
 #endif
 
+    const int   batch_events = program.get<int>("--gpu-batch-events");
+    vector<int> cpu_percent;
+    if (program.is_used("--optical-cpu-percent"))
+        cpu_percent = program.get<vector<int>>("--optical-cpu-percent");
+    if (batch_events < 1 || std::any_of(cpu_percent.begin(), cpu_percent.end(), [](int p) { return p < 0 || p > 100; }))
+    {
+        cerr << "--gpu-batch-events must be positive and --optical-cpu-percent must be in [0, 100]" << endl;
+        return EXIT_FAILURE;
+    }
+    if ((program.is_used("--gpu-batch-events") || !cpu_percent.empty()) &&
+        (!program.is_used("--particle") || gpu_dispatch != "threads"))
+    {
+        cerr << "Optical splitting and batching require --particle and --gpu-dispatch threads" << endl;
+        return EXIT_FAILURE;
+    }
+
     const auto visible_devices = simphony::DiscoverGpuDevices();
     if (program.get<bool>("--list-gpus"))
     {
@@ -194,6 +219,11 @@ int main(int argc, char** argv)
                                                         ? visible_devices
                                                         : std::vector<simphony::GpuDevice>{visible_devices.front()};
     simphony::Config cfg(config_name);
+    if (batch_events > 1 && cfg.event_mode != simphony::EventMode::Minimal)
+    {
+        cerr << "Multi-event GPU batches require event.event_mode Minimal" << endl;
+        return EXIT_FAILURE;
+    }
 
     // Device discovery used to happen as a side effect of constructing the
     // serial CPU SEvt. MT workers deliberately do not share that instance, so
@@ -206,6 +236,9 @@ int main(int argc, char** argv)
     primary.particle = primary.enabled ? particle_name : "opticalphoton";
     primary.momentum_gev_c = program.get<double>("--momentum-gev-c");
     primary.multiplicity = program.get<int>("--multiplicity");
+    // An explicit zero is a matched control with the same Geant4 production draws.
+    if (!cpu_percent.empty())
+        primary.split_optical = [cpu_percent](int, int event_id) { return cpu_percent[event_id % cpu_percent.size()]; };
     primary.position_mm = G4ThreeVector(cfg.torch.pos.x, cfg.torch.pos.y, cfg.torch.pos.z);
     primary.direction = G4ThreeVector(cfg.torch.mom.x, cfg.torch.mom.y, cfg.torch.mom.z);
 
@@ -226,6 +259,8 @@ int main(int argc, char** argv)
     timing_metadata.primary_momentum_gev_c = primary.enabled ? primary.momentum_gev_c : 0.0;
     timing_metadata.primary_multiplicity = primary.enabled ? primary.multiplicity : cfg.torch.numphoton;
     timing_metadata.num_threads = num_threads;
+    timing_metadata.optical_cpu_percent = cpu_percent;
+    timing_metadata.gpu_batch_events = batch_events;
     timing_metadata.gpu_dispatch = use_gpu_pool ? "pool" : use_threads ? "threads"
                                                                        : "direct";
     for (const auto& device : used_devices)
@@ -262,10 +297,11 @@ int main(int argc, char** argv)
 
     if (primary.enabled)
     {
-        // Retain Cerenkov/scintillation photon counts for genstep collection,
-        // but do not place optical secondaries on the Geant4 CPU stack.
-        G4OpticalParameters::Instance()->SetCerenkovStackPhotons(false);
-        G4OpticalParameters::Instance()->SetScintStackPhotons(false);
+        // A split policy needs native secondaries for the share retained by Geant4.
+        G4OpticalParameters::Instance()->SetCerenkovStackPhotons(bool(primary.split_optical));
+        G4OpticalParameters::Instance()->SetScintStackPhotons(bool(primary.split_optical));
+        if (primary.split_optical)
+            G4OpticalParameters::Instance()->SetScintTrackInfo(true);
         G4cout << "Primary source: " << primary.multiplicity << ' ' << primary.particle << " at "
                << primary.momentum_gev_c << " GeV/c per event, position " << primary.position_mm
                << ", direction " << primary.direction.unit() << G4endl;
@@ -292,6 +328,7 @@ int main(int argc, char** argv)
     run_mgr->SetUserInitialization(physics);
     auto shared_state = std::make_shared<Simg4oxSharedState>(timing.enabled() ? &timing : nullptr);
     shared_state->gpu_devices = used_devices;
+    shared_state->split_optical = bool(primary.split_optical);
     if (use_gpu_pool)
     {
         try

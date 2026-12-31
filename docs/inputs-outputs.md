@@ -84,13 +84,55 @@ tracking is also run for validation.
 `simg4ox` gives the same generated torch photons to Geant4 CPU tracking and
 Simphony GPU tracking. With `--particle e-` (or another charged primary), Geant4
 instead tracks the primaries and collects Cerenkov/scintillation gensteps for
-GPU optical transport; optical secondaries are not placed on the CPU stack.
+GPU optical transport. By default, all of this light goes to the GPU.
 
 Select the Geant4 run manager with `--threads N`. `N=1`, the default, uses the
 serial run manager. `N>1` requires a multithreaded Geant4 build and creates `N`
 CPU workers, each with its own actions and sensitive detectors. Charged-particle
 gensteps stay with their event until submission to the GPU backend. Set the
 worker count on the command line before Geant4 reads the macro.
+
+### Splitting and batching charged events
+
+With `--particle`, `--threads N` (`N > 1`) and `--gpu-dispatch threads`, two
+independent options control optical work. This example assigns half the
+photons to Geant4 and groups up to four events in each GPU launch.
+
+```bash
+build/src/simg4ox -g tests/geom/pfrich_min_FINAL.gdml -c pfrich -m tests/run_mt.mac \
+    -t 4 --particle e- --momentum-gev-c 20 --multiplicity 10 --seed 42 \
+    --gpu-dispatch threads --optical-cpu-percent 50 --gpu-batch-events 4
+```
+
+`--optical-cpu-percent P` installs a fixed policy. To test varying decisions,
+use a list such as `--optical-cpu-percent 0 50 100`. Event IDs cycle through
+the list starting at zero for each run. At the start of each event the
+Geant4 worker calls `PrimaryParticleConfig::split_optical(run_id, event_id)`
+once. A C++ policy can return a different integer from 0 through
+100 for each event. Workers can call the policy concurrently. At this point
+the charged event's total light yield is still unknown.
+
+For every `N` Cherenkov and scintillation photons produced so far in the
+event, Geant4 retains `floor(N × P / 100)` optical tracks. It processes those
+tracks after the charged tracks. Simphony records the remainder as GPU
+gensteps, preserving each scintillation component. Optical descendants stay
+with the backend that transports their parent. Geant4 submits the GPU work
+once at the event boundary and can then start another event.
+
+Specifying a percentage makes Geant4 create the optical secondaries before
+filtering them. This costs CPU time and changes Geant4 random-number
+consumption. Use explicit 0% as a matched control for a split study. Omit
+the option for the faster path that collects gensteps with stacking disabled.
+At 100% the GPU workers still initialize and receive no optical work.
+
+`--gpu-batch-events B` defaults to one. For `B > 1`, use
+`event.event_mode = Minimal`. A GPU worker groups up to `B` queued events
+in submission order. It launches when the target is reached, the next event
+would exceed the device's photon or genstep capacity, or the run ends.
+Larger individual events still use the existing genstep slicing. Each
+photon uses its original event's random stream and event-local photon index.
+Hit selection and merging run separately for each event, including for
+compact hits. Batching also works with the default all-GPU optical path.
 
 ### GPU dispatch
 
@@ -113,8 +155,8 @@ The timing field `dispatch_mode` describes when Geant4 can start another event.
 - **`asynchronous`** — A Geant4 worker can start its next event as soon as the GPU queue accepts the current one. The worker can still wait for space in a full queue.
 
 Both `pool` and `threads` require `--threads` greater than one and work with a
-single visible GPU. With `threads`, the shared queue can hold as many waiting
-events as there are visible GPUs, in addition to events in service. At run end,
+single visible GPU. With `threads`, the shared queue holds up to
+`gpu_batch_events × visible GPUs` waiting events in addition to events in service. At run end,
 `simg4ox` waits for outstanding events and writes hits in event-ID order.
 If native dispatch fails, each Geant4 worker stops at its event boundary and
 `simg4ox` reports the first GPU error before publishing run-wide hits.
@@ -235,6 +277,19 @@ empty arrays. The subprocess pool requires full photon records and reports
 an error if an event produces compact GPU hits. Its empty GPU hit array has
 shape `(0, 4, 4)` and dtype `float32`. Geant4 hits in `g_hits.npy` always
 use `float32` with shape `(H, 4, 4)`.
+
+`simg4ox` also writes `hit_index.npy` even when event timing is disabled. Each `int64` row contains the event ID,
+GPU start offset, GPU hit count, Geant4 start offset and Geant4 hit count.
+Offsets are in hits. Read both portions of each event from the same row.
+
+```python
+import numpy as np
+
+gpu = np.load("s_hits.npy", mmap_mode="r")
+cpu = np.load("g_hits.npy", mmap_mode="r")
+for event_id, s, ns, g, ng in np.load("hit_index.npy"):
+    gpu_event, cpu_event = gpu[s:s + ns], cpu[g:g + ng]
+```
 
 ### File schemas
 

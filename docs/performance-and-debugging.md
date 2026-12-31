@@ -150,6 +150,20 @@ queue. GPU service runs from `gpu_service_start_offset_s` to
 `gpu_cleanup_end_offset_s`. Events with no GPU work leave those three fields
 blank in a `threads` run.
 
+For [charged optical splits](inputs-outputs.md#splitting-and-batching-charged-events),
+`num_cpu_photons` counts the original optical secondaries assigned to Geant4,
+`num_photons` counts the GPU remainder and `optical_cpu_percent` records the
+per-event decision. A value of `-1` indicates that the event has no recorded
+decision. The manifest records the configured batch target in `gpu_batch_events`
+and any requested percentage sequence in `optical_cpu_percent`.
+
+Each batch member has its own event row, producer times and hit counts.
+`gpu_batch_id` is the first submitted event ID in that batch and
+`gpu_batch_size` counts its events. The GPU service, cleanup and completion
+timestamps are shared. When summing GPU service or cleanup, count rows with
+`event_id == gpu_batch_id` once per run. Count all completed event rows for
+throughput. A row with no GPU work has batch ID `-1` and size `0`.
+
 Thread CPU intervals cover the Geant4 worker before submission and the GPU
 thread after transport for queued events. Other events use the calling worker. Process CPU intervals
 include concurrent work by other threads and must not be summed as independent
@@ -158,7 +172,7 @@ per-event CPU demand in MT runs.
 The exact event CSV header is:
 
 ```text
-scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch
+scenario,dispatch_mode,event_id,start_time,end_time,cpu_start_time,cpu_end_time,cpu_pre_start_time,cpu_pre_end_time,gpu_submit_time,gpu_start_time,gpu_end_time,gpu_wait_start_time,gpu_wait_end_time,cpu_post_start_time,cpu_post_end_time,start_offset_s,end_offset_s,cpu_start_time_offset_s,cpu_end_time_offset_s,cpu_pre_start_time_offset_s,cpu_pre_end_time_offset_s,gpu_submit_time_offset_s,gpu_start_time_offset_s,gpu_end_time_offset_s,gpu_wait_start_time_offset_s,gpu_wait_end_time_offset_s,cpu_post_start_time_offset_s,cpu_post_end_time_offset_s,runtime_s,cpu_pre_runtime_s,cpu_post_runtime_s,cpu_runtime_s,gpu_queue_delay_s,gpu_runtime_s,gpu_wait_runtime_s,primary_particle,primary_momentum_gev_c,primary_multiplicity,num_gensteps,num_photons,num_gpu_hits,num_g4_hits,process_cpu_pre_s,process_cpu_post_s,process_cpu_s,thread_cpu_pre_s,thread_cpu_post_s,thread_cpu_s,gpu_release_time,gpu_release_time_offset_s,cpu_post_locked_runtime_s,cpu_post_unlocked_runtime_s,gpu_gate_runtime_s,worker_id,num_threads,gpu_device_id,gpu_uuid,gpu_service_start_offset_s,gpu_service_end_offset_s,gpu_cleanup_end_offset_s,gpu_dispatch,num_cpu_photons,optical_cpu_percent,gpu_batch_id,gpu_batch_size
 ```
 
 All `*_time`, `*_offset_s`, `*_runtime_s`, `*_delay_s`, and CPU values are

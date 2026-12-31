@@ -68,6 +68,7 @@ set(TEST_SOURCES
    SUTest.cc
    SEventConfigTest.cc
    SEventDeviceConfigTest.cc
+   SEventRangeTest.cc
    SFrameConfigTest.cc
    SGeoConfigTest.cc
 

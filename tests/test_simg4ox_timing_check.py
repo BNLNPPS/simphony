@@ -48,7 +48,8 @@ def direct_row(row):
 
 
 class TimingCheckTest(unittest.TestCase):
-    def invoke(self, rows, *, threads=2, recorder_enabled=False, gpu_dispatch=None, expected_photons=100):
+    def invoke(self, rows, *, threads=2, recorder_enabled=False, gpu_dispatch=None, expected_photons=100,
+               gpu_batch_events=None):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "events.csv"
             with path.open("w", newline="") as stream:
@@ -67,6 +68,8 @@ class TimingCheckTest(unittest.TestCase):
                     for i in sorted({row["gpu_device_id"] for row in rows})]
             if rows[0]["dispatch_mode"] == "asynchronous":
                 manifest.update(dispatch_mode="asynchronous", num_gpus=2)
+            if gpu_batch_events is not None:
+                manifest["gpu_batch_events"] = gpu_batch_events
             path.with_suffix(".manifest.json").write_text(json.dumps(manifest))
             return subprocess.run(
                 [sys.executable, str(CHECKER), str(path), "--events", str(len(rows)),
@@ -165,6 +168,23 @@ class TimingCheckTest(unittest.TestCase):
         result = self.invoke([row])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("expected 100 photons", result.stderr)
+
+    def test_shared_gpu_batch_counts_each_producer_but_one_service_and_cleanup(self):
+        rows = [event_row(0, 0, .1, .4, .8, .9, 1.), event_row(1, .1, .3, .4, .8, .9, 1.)]
+        for row in rows:
+            submit = row["gpu_submit_time_offset_s"]
+            row.update(dispatch_mode="asynchronous", gpu_dispatch="threads", gpu_device_id=0, gpu_uuid="GPU-0",
+                       cpu_end_time_offset_s=submit, gpu_wait_end_time_offset_s=submit, gpu_wait_runtime_s=0,
+                       gpu_service_start_offset_s=.4, gpu_service_end_offset_s=.8, gpu_cleanup_end_offset_s=.9,
+                       gpu_batch_id=1, gpu_batch_size=2, num_cpu_photons=100, optical_cpu_percent=50)
+        result = self.invoke(rows, gpu_batch_events=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("TIMING_CPU_BUSY_S=0.500000000", result.stdout)
+        self.assertIn("TIMING_PARENT_GPU_CALL_S=0.400000000", result.stdout)
+        self.assertIn("invalid GPU batch", self.invoke(rows, gpu_batch_events=1).stderr)
+        self.assertIn("incomplete membership", self.invoke(rows[:1], gpu_batch_events=2).stderr)
+        rows[0].update(gpu_device_id=1, gpu_uuid="GPU-1")
+        self.assertIn("inconsistent service", self.invoke(rows, gpu_batch_events=2).stderr)
 
     def test_gpu_backend_must_be_known_and_match_manifest(self):
         for backend in ('direct', 'unknown'):

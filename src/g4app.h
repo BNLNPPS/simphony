@@ -1,10 +1,12 @@
 #pragma once
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,6 +38,7 @@
 #include "G4RunManager.hh"
 #include "G4SDManager.hh"
 #include "G4Scintillation.hh"
+#include "G4ScintillationTrackInformation.hh"
 #include "G4SteppingManager.hh"
 #include "G4SubtractionSolid.hh"
 #include "G4SystemOfUnits.hh"
@@ -47,6 +50,7 @@
 #include "G4TrackingManager.hh"
 #include "G4UserEventAction.hh"
 #include "G4UserRunAction.hh"
+#include "G4UserStackingAction.hh"
 #include "G4UserSteppingAction.hh"
 #include "G4UserTrackingAction.hh"
 #include "G4VPhysicalVolume.hh"
@@ -87,6 +91,8 @@ struct PrimaryParticleConfig
     int           multiplicity{1};
     G4ThreeVector position_mm{0.0, 0.0, 0.0};
     G4ThreeVector direction{0.0, 0.2, 0.8};
+    // Called once per event on its Geant4 worker. Return a CPU percentage in [0, 100].
+    std::function<unsigned(int run_id, int event_id)> split_optical;
 };
 
 struct PhotonHit : public G4VHit
@@ -306,7 +312,17 @@ struct PrimaryGenerator : G4VUserPrimaryGeneratorAction
         if (primary.enabled)
         {
             if (!sev)
+            {
                 event->SetUserInformation(new EventBufferInfo(event->GetEventID(), std::vector<quad6>{}));
+                if (primary.split_optical)
+                {
+                    const int      run_id = G4RunManager::GetRunManager()->GetCurrentRun()->GetRunID();
+                    const unsigned percent = primary.split_optical(run_id, event->GetEventID());
+                    if (percent > 100)
+                        throw std::invalid_argument("CPU optical percentage must be in [0, 100]");
+                    EventBufferInfo::Get(event).cpu_percent = percent;
+                }
+            }
             G4ParticleDefinition* definition = G4ParticleTable::GetParticleTable()->FindParticle(primary.particle);
             if (!definition)
                 throw std::runtime_error("Unknown Geant4 particle: " + primary.particle);
@@ -386,15 +402,41 @@ struct Simg4oxRun : G4Run
         G4Run::Merge(run);
     }
 
-    std::unique_ptr<NP> GPUHits(bool helper_pool) const
+    // Join the two sorted result sets once. Each row indexes both hit layouts,
+    // including events with no GPU submission or no detected photons.
+    std::pair<std::unique_ptr<NP>, std::unique_ptr<NP>> GPUHitsAndIndex(
+        bool helper_pool, const std::map<int, simphony::GpuEventResult>& queued) const
     {
         std::vector<const NP*> arrays;
+        std::unique_ptr<NP>    index(NP::Make<int64_t>(hits_by_event.size(), 5));
+        auto*                  row = index->values<int64_t>();
+        int64_t                gpu_offset = 0;
+        int64_t                cpu_offset = 0;
+        auto                   result = queued.begin();
         for (const auto& [event_id, hits] : hits_by_event)
-            if (hits.gpu)
-                arrays.push_back(hits.gpu.get());
-        if (helper_pool && arrays.empty())
-            return std::unique_ptr<NP>(sphoton::zeros(0));
-        return simphony::ConcatenateGpuHits(arrays);
+        {
+            const NP* gpu = hits.gpu.get();
+            if (result != queued.end() && result->first == event_id)
+            {
+                gpu = result->second.hits.get();
+                ++result;
+            }
+            if (gpu && gpu->shape[0])
+                arrays.push_back(gpu);
+            row[0] = event_id;
+            row[1] = gpu_offset;
+            row[2] = gpu ? gpu->shape[0] : 0;
+            row[3] = cpu_offset;
+            row[4] = hits.g4.size();
+            gpu_offset += row[2];
+            cpu_offset += row[4];
+            row += 5;
+        }
+        if (result != queued.end())
+            throw std::logic_error("GPU result has no corresponding Geant4 event");
+        auto gpu = helper_pool && arrays.empty() ? std::unique_ptr<NP>(sphoton::zeros(0))
+                                                 : simphony::ConcatenateGpuHits(arrays);
+        return {std::move(gpu), std::move(index)};
     }
 
     std::vector<sphoton> G4Hits() const
@@ -417,6 +459,7 @@ struct Simg4oxSharedState
     std::condition_variable gpu_turn;
     std::unique_ptr<NP>     input_photon;
     G4int                   next_gpu_event{0};
+    bool                                              split_optical{false};
     std::optional<simphony::GpuPoolOptions>           gpu_options;
     std::unique_ptr<simphony::GpuEventPool>           gpu_pool;
     std::unique_ptr<simphony::GpuThreadPool>          thread_pool;
@@ -643,6 +686,8 @@ struct EventAction : G4UserEventAction
             input.emplace(std::move(EventBufferInfo::Get(event)));
             num_gensteps = static_cast<std::int64_t>(input->genstepCount());
             num_photons = static_cast<std::int64_t>(input->photonCount());
+            if (shared_state->split_optical && input->produced_photons != input->cpu_photons + num_photons)
+                throw std::runtime_error("Optical gensteps do not account for the GPU share of the event");
         }
         else if (particle_source)
         {
@@ -660,7 +705,11 @@ struct EventAction : G4UserEventAction
 
         auto g4_hits = CollectG4Hits(event);
         if (timing)
-            timing->SubmitGpu(num_gensteps, num_photons);
+        {
+            const auto cpu_photons = input ? input->cpu_photons : 0;
+            const int  percent = shared_state->split_optical ? static_cast<int>(input->cpu_percent) : -1;
+            timing->SubmitGpu(num_gensteps, num_photons, cpu_photons, percent);
+        }
 
         const bool   has_gpu_work = particle_source ? num_gensteps > 0 : num_photons > 0;
         auto*        run = static_cast<Simg4oxRun*>(G4RunManager::GetRunManager()->GetNonConstCurrentRun());
@@ -670,7 +719,7 @@ struct EventAction : G4UserEventAction
         if (shared_state->thread_pool && has_gpu_work)
         {
             run->AddEvent(event_id, {}, std::move(g4_hits));
-            shared_state->thread_pool->Submit(std::move(*input), num_g4_hits, timing);
+            shared_state->thread_pool->Submit(std::move(*input), num_photons, num_g4_hits, timing);
         }
         else
         {
@@ -689,14 +738,28 @@ struct EventAction : G4UserEventAction
     }
 };
 
+struct OpticalStackingAction : G4UserStackingAction
+{
+    G4ClassificationOfNewTrack ClassifyNewTrack(const G4Track* track) override
+    {
+        if (track->GetDefinition() != G4OpticalPhoton::OpticalPhotonDefinition())
+            return fUrgent;
+        // Keep optical transport from consuming random draws during charged tracking.
+        // SteppingAction marks the photons represented by GPU gensteps for removal.
+        return track->GetTrackStatus() == fStopAndKill ? fKill : fWaiting;
+    }
+};
+
 struct SteppingAction : G4UserSteppingAction
 {
     SEvt* sev;
     bool  collect_gensteps;
+    bool  split_optical;
 
-    SteppingAction(SEvt* sev, bool collect_gensteps) :
+    SteppingAction(SEvt* sev, bool collect_gensteps, bool split_optical) :
         sev(sev),
-        collect_gensteps(collect_gensteps)
+        collect_gensteps(collect_gensteps),
+        split_optical(split_optical)
     {
     }
 
@@ -708,6 +771,8 @@ struct SteppingAction : G4UserSteppingAction
                 CollectGensteps(step);
             return;
         }
+        if (!sev)
+            return; // The sensitive detector still collects hits without the serial recorder.
 
         const G4Track*      track = step->GetTrack();
         const G4VTouchable* touch = track->GetTouchable();
@@ -771,11 +836,38 @@ struct SteppingAction : G4UserSteppingAction
         sev->pointPhoton(ulabel);
     }
 
+    // The process list can include processes that did not run on this step.
+    // Partition the actual optical secondaries, retaining their emission component.
+    static std::array<G4int, 3> SplitSecondaries(const G4Step* step, const G4VProcess* process,
+                                                 simphony::EventBuffer& buffer, G4int components = 1)
+    {
+        std::array<G4int, 3> counts{};
+        const auto&          secondaries = *step->GetSecondary();
+        auto                 first = secondaries.end() - step->GetNumberOfSecondariesInCurrentStep();
+        for (auto it = first; it != secondaries.end(); ++it)
+        {
+            G4Track* photon = *it;
+            if (photon->GetCreatorProcess() != process || buffer.takeCpuPhotons(1))
+                continue;
+            G4int component = 0;
+            if (components != 1)
+            {
+                const auto* info = dynamic_cast<const G4ScintillationTrackInformation*>(photon->GetUserInformation());
+                if (!info || info->GetScintillationType() >= components)
+                    throw std::runtime_error("Missing or invalid Geant4 scintillation component");
+                component = info->GetScintillationType();
+            }
+            ++counts[component];
+            photon->SetTrackStatus(fStopAndKill);
+        }
+        return counts;
+    }
+
     void CollectGensteps(const G4Step* step)
     {
         G4EventManager*    event_manager = G4EventManager::GetEventManager();
-        std::vector<quad6>* gensteps = sev ? nullptr
-                                           : &std::get<std::vector<quad6>>(EventBufferInfo::Get(event_manager->GetConstCurrentEvent()).records);
+        auto*              buffer = sev ? nullptr : &EventBufferInfo::Get(event_manager->GetConstCurrentEvent());
+        auto*              gensteps = buffer ? &std::get<std::vector<quad6>>(buffer->records) : nullptr;
         G4TrackingManager* tracking_manager = event_manager ? event_manager->GetTrackingManager() : nullptr;
         G4SteppingManager* stepping_manager =
             tracking_manager ? tracking_manager->GetSteppingManager() : nullptr;
@@ -797,10 +889,9 @@ struct SteppingAction : G4UserSteppingAction
                 const G4Material*          material = track->GetMaterial();
                 G4MaterialPropertiesTable* properties = material ? material->GetMaterialPropertiesTable() : nullptr;
                 G4MaterialPropertyVector*  rindex = properties ? properties->GetProperty(kRINDEX) : nullptr;
-                const G4int                num_photons = cerenkov ? cerenkov->GetNumPhotons() : 0;
+                G4int                      num_photons = cerenkov ? cerenkov->GetNumPhotons() : 0;
                 if (!cerenkov || !rindex || rindex->GetVectorLength() == 0 || num_photons <= 0)
                     continue;
-
                 const G4double charge = track->GetDynamicParticle()->GetDefinition()->GetPDGCharge();
                 const G4double beta1 = step->GetPreStepPoint()->GetBeta();
                 const G4double beta2 = step->GetPostStepPoint()->GetBeta();
@@ -808,6 +899,12 @@ struct SteppingAction : G4UserSteppingAction
                 const G4double n_max = rindex->GetMaxValue();
                 if (beta <= 0.0 || n_max <= 0.0)
                     continue;
+                if (split_optical)
+                {
+                    num_photons = SplitSecondaries(step, process, *buffer)[0];
+                    if (num_photons == 0)
+                        continue;
+                }
                 const G4double beta_inverse = 1.0 / beta;
                 const G4double pmin = rindex->Energy(0);
                 const G4double pmax = rindex->GetMaxEnergy();
@@ -830,8 +927,10 @@ struct SteppingAction : G4UserSteppingAction
 
                 const G4Material*                  material = track->GetMaterial();
                 G4MaterialPropertiesTable*         properties = material ? material->GetMaterialPropertiesTable() : nullptr;
-                const U4Genstep::ScintillationPlan plan =
+                U4Genstep::ScintillationPlan       plan =
                     U4Genstep::Scintillation(track, scintillation, properties, num_photons);
+                if (split_optical)
+                    plan.counts = SplitSecondaries(step, process, *buffer, plan.num_components);
                 for (G4int component = 0; component < plan.num_components; ++component)
                 {
                     if (plan.counts[component] <= 0)
@@ -986,16 +1085,20 @@ struct RunAction : G4UserRunAction
         }
         G4OpticalParameters* optical = G4OpticalParameters::Instance();
         if (particle_source &&
-            (optical->GetCerenkovStackPhotons() || optical->GetScintStackPhotons()))
+            (optical->GetCerenkovStackPhotons() != shared_state->split_optical ||
+             optical->GetScintStackPhotons() != shared_state->split_optical))
         {
             G4Exception(
                 "RunAction::BeginOfRunAction", "ParticleSourceStackPhotons", FatalException,
-                "Particle-source mode requires Cerenkov and scintillation photon stacking to remain disabled");
+                shared_state->split_optical
+                    ? "CPU optical transport requires Cerenkov and scintillation photon stacking to remain enabled"
+                    : "Particle-source mode requires Cerenkov and scintillation photon stacking to remain disabled");
             return;
         }
         shared_state->BeginRun(run->GetRunID());
         if (timing_metadata.gpu_dispatch == "threads" && !shared_state->thread_pool)
-            shared_state->thread_pool = std::make_unique<simphony::GpuThreadPool>(shared_state->gpu_devices);
+            shared_state->thread_pool = std::make_unique<simphony::GpuThreadPool>(
+                shared_state->gpu_devices, timing_metadata.gpu_batch_events);
         if (timing)
             timing->BeginRun();
         if (shared_state->thread_pool)
@@ -1024,13 +1127,16 @@ struct RunAction : G4UserRunAction
                 shared_state->gpu_pool.reset();
             }
             const auto* simg4ox_run = static_cast<const Simg4oxRun*>(run);
-            auto        gpu_hits = shared_state->thread_pool ? shared_state->thread_pool->FinishRun(timing)
-                                                             : simg4ox_run->GPUHits(shared_state->gpu_options.has_value());
+            std::map<int, simphony::GpuEventResult> queued;
+            if (shared_state->thread_pool)
+                queued = shared_state->thread_pool->FinishRun(timing);
+            auto [gpu_hits, hit_index] = simg4ox_run->GPUHitsAndIndex(shared_state->gpu_options.has_value(), queued);
             auto        g4_hits = simg4ox_run->G4Hits();
 
             simphony::RunOutput output;
             gpu_hits->save(output.Stage(cfg.output_dir / "s_hits.npy").c_str());
             SaveHits(g4_hits, output.Stage(cfg.output_dir / "g_hits.npy"));
+            hit_index->save(output.Stage(cfg.output_dir / "hit_index.npy").c_str());
             if (timing)
             {
                 timing_metadata.run_id = run->GetRunID();
@@ -1105,7 +1211,9 @@ struct ActionInitialization : G4VUserActionInitialization
         SetUserAction(new EventAction(sev, shared_state, multithreaded && timing_metadata.gpu_dispatch != "threads", primary.enabled, local_timing));
         SetUserAction(new TrackingAction(sev));
 
+        if (primary.split_optical)
+            SetUserAction(new OpticalStackingAction);
         if (sev || primary.enabled)
-            SetUserAction(new SteppingAction(sev, primary.enabled));
+            SetUserAction(new SteppingAction(sev, primary.enabled, bool(primary.split_optical)));
     }
 };

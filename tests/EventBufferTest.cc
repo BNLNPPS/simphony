@@ -37,4 +37,27 @@ int main()
     steps[1].set_numphoton(1);
     require(charged.photonCount() == static_cast<std::size_t>(std::numeric_limits<unsigned>::max()) + 1);
     require(charged.genstepCount() == 2 && submitted.photonCount() == 3);
+
+    // Successive small yields carry the fractional share across steps and components.
+    simphony::EventBuffer split(9, std::vector<quad6>{});
+    split.cpu_percent = 50;
+    require(split.takeCpuPhotons(1) == 0);
+    require(split.takeCpuPhotons(1) == 1);
+    require(split.takeCpuPhotons(3) == 1);
+    require(split.takeCpuPhotons(0) == 0);
+    require(split.takeCpuPhotons(5) == 3);
+    require(split.cpu_photons == 5 && split.produced_photons == 10);
+
+    for (unsigned percent : {0u, 7u, 100u})
+    {
+        simphony::EventBuffer event(10, std::vector<quad6>{});
+        event.cpu_percent = percent;
+        std::size_t total = 0;
+        for (unsigned i = 1; i <= 100; ++i)
+        {
+            total += event.takeCpuPhotons(1);
+            require(total == i * percent / 100);
+        }
+        require(total == percent && event.produced_photons == 100);
+    }
 }

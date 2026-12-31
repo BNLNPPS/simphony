@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "QUDARAP_API_EXPORT.hh"
@@ -107,6 +109,9 @@ private:
     void init();
     void requireScint(const char *caller) const;
 
+    std::vector<std::pair<int, size_t>> batch_events;
+    std::vector<std::unique_ptr<NP>>    batch_hits;
+
     static constexpr const char* _QSim__REQUIRE_PMT = "QSim__REQUIRE_PMT" ;
     static const bool   REQUIRE_PMT;
 
@@ -129,6 +134,9 @@ public:
     static constexpr const char* QSim__simulate_KEEP_SUBFOLD = "QSim__simulate_KEEP_SUBFOLD" ;
     static bool KEEP_SUBFOLD ;
 
+    // One launch of concatenated charged gensteps in (event ID, photon count) order.
+    void setEventBatch(const std::vector<std::pair<int, size_t>>& events);
+    std::vector<std::unique_ptr<NP>> takeBatchHits();
     double simulate(int eventID, bool reset_ );      // via cx launch
     void   simulate_final_merge(int64_t tot_ph, cudaStream_t stream);
 

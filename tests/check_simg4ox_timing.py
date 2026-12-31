@@ -76,6 +76,9 @@ def main() -> None:
     if asynchronous and manifest.get("num_gpus", 0) <= 0:
         raise AssertionError("An asynchronous run must declare its GPU count")
     services = {}
+    batches = {}
+    cpu_busy_s = 0.0
+    gpu_call_s = 0.0
     previous_release = -math.inf
     devices = {device["ordinal"]: device["uuid"] for device in manifest.get("gpu_devices", [])}
     producers = {}
@@ -127,6 +130,10 @@ def main() -> None:
         if not math.isfinite(release) or not gpu_end <= release <= event_end:
             raise AssertionError(f"Event {event_id} has an invalid GPU gate release boundary")
         backend = "direct"  # Legacy rows used the direct event-ID gate.
+        batch_id = int(row.get("gpu_batch_id", event_id))
+        batch_size = int(row.get("gpu_batch_size", 1))
+        if int(row.get("num_cpu_photons", 0)) < 0 or not -1 <= int(row.get("optical_cpu_percent", -1)) <= 100:
+            raise AssertionError(f"Event {event_id} has invalid optical CPU work")
         if "gpu_device_id" in row:
             backend = row.get("gpu_dispatch")
             if (backend not in ("direct", "pool", "threads") or backend != manifest.get("gpu_dispatch")
@@ -151,11 +158,22 @@ def main() -> None:
                 if backend != "pool" and any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-9)
                     for a, b in zip(service, (gpu_start, gpu_end, release))):
                     raise AssertionError(f"Event {event_id} direct service differs from parent boundaries")
-                if backend != "direct":
+                if batch_id < 0 or not 1 <= batch_size <= manifest.get("gpu_batch_events", 1):
+                    raise AssertionError(f"Event {event_id} has invalid GPU batch metadata")
+                if not asynchronous and (batch_size != 1 or batch_id != event_id):
+                    raise AssertionError(f"Event {event_id} uses batching outside threaded dispatch")
+                shared = (device, gpu_start, gpu_end, release, event_end)
+                expected_size, expected, members = batches.setdefault(batch_id, (batch_size, shared, set()))
+                if batch_size != expected_size or shared != expected:
+                    raise AssertionError(f"GPU batch {batch_id} has inconsistent service or membership")
+                members.add(event_id)
+                if backend != "direct" and batch_id == event_id:
                     services.setdefault(device, []).append((gpu_start, release))
             elif device != -1 or has_work or row["gpu_uuid"]:
                 raise AssertionError(f"Event {event_id} has GPU work without a device assignment")
             else:
+                if "gpu_batch_id" in row and (batch_id, batch_size) != (-1, 0):
+                    raise AssertionError(f"Event {event_id} has a GPU batch without GPU work")
                 empty = all(value == "" for value in service) if asynchronous else all(float(value) == 0 for value in service)
                 if not empty:
                     raise AssertionError(f"Event {event_id} must have empty GPU service for zero work")
@@ -185,7 +203,14 @@ def main() -> None:
             raise AssertionError(f"Event {event_id} particle is {row['primary_particle']}, expected {args.particle}")
         if args.require_photons and int(row["num_photons"]) <= 0:
             raise AssertionError(f"Event {event_id} did not produce GPU optical photons")
+        cpu_busy_s += float(row["cpu_pre_runtime_s"])
+        if batch_id in (-1, event_id):
+            cpu_busy_s += float(row["cpu_post_runtime_s"])
+            gpu_call_s += float(row["gpu_runtime_s"])
 
+    for batch_id, (batch_size, _, members) in batches.items():
+        if batch_id not in members or len(members) != batch_size:
+            raise AssertionError(f"GPU batch {batch_id} has incomplete membership")
     if len(set(devices.values())) != len(devices):
         raise AssertionError("Multiple GPU workers used the same device UUID")
     for label, groups in (("GPU dispatch gate", services), ("Geant4 producer", producers)):
@@ -208,8 +233,8 @@ def main() -> None:
         raise AssertionError("Manifest particle does not match the requested source")
 
     print(f"TIMING_EVENTS={len(rows)}")
-    print(f"TIMING_CPU_BUSY_S={sum(float(row['cpu_runtime_s']) for row in rows):.9f}")
-    print(f"TIMING_PARENT_GPU_CALL_S={sum(float(row['gpu_runtime_s']) for row in rows):.9f}")
+    print(f"TIMING_CPU_BUSY_S={cpu_busy_s:.9f}")
+    print(f"TIMING_PARENT_GPU_CALL_S={gpu_call_s:.9f}")
 
 
 if __name__ == "__main__":

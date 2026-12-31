@@ -15,7 +15,7 @@ BLOCKED_OUTPUT = {
     'parent_timing': 'events.manifest.json',
     'parent_profile': 'profile.csv',
 }
-OUTPUTS = ('s_hits.npy', 'g_hits.npy', 'events.csv', 'events.manifest.json', 'profile.csv')
+OUTPUTS = ('s_hits.npy', 'g_hits.npy', 'hit_index.npy', 'events.csv', 'events.manifest.json', 'profile.csv')
 
 
 def main():

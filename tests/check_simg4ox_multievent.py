@@ -86,6 +86,10 @@ def main():
 
     gpu_hits = check_array(args.output_dir / "s_hits.npy", gpu_total)
     g4_hits = check_array(args.output_dir / "g_hits.npy", g4_total)
+    index = np.load(args.output_dir / "hit_index.npy")
+    expected = np.column_stack((np.arange(args.events), np.cumsum(gpu_event_counts) - gpu_event_counts,
+                                gpu_event_counts, np.cumsum(g4_event_counts) - g4_event_counts, g4_event_counts))
+    np.testing.assert_array_equal(index, expected)
 
     print(f"GPU_EVENT_PHOTON_COUNTS={gpu_photon_counts}")
     print(f"GPU_EVENT_COUNTS={gpu_event_counts}")

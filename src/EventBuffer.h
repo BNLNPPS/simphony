@@ -44,7 +44,21 @@ struct EventBuffer
         return std::get<std::vector<sphoton>>(records).empty() ? 0 : 1;
     }
 
+    // Round the running event total so even one-photon steps share the work.
+    std::size_t takeCpuPhotons(std::size_t count)
+    {
+        produced_photons += count;
+        const auto previous = cpu_photons;
+        cpu_photons = (produced_photons / 100) * cpu_percent + (produced_photons % 100) * cpu_percent / 100;
+        return cpu_photons - previous;
+    }
+
     int     event_id;
     Records records;
+
+    // The CPU fraction is selected once, before tracking the charged primaries.
+    unsigned    cpu_percent{};
+    std::size_t produced_photons{};
+    std::size_t cpu_photons{};
 };
 } // namespace simphony
