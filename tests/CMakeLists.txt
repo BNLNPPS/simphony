@@ -178,6 +178,11 @@ if(Geant4_multithreaded_FOUND)
     foreach(CHARGED_CASE IN ITEMS cerenkov scintillation zero oversized worker_failure genstep_slices)
         add_charged_mt_test(simg4ox_charged_threads "${CHARGED_CASE}" threads)
     endforeach()
+    add_test(NAME Integration.simg4ox_charged_threads.optical_batches
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_optical_batches.py
+                $<TARGET_FILE:simg4ox>)
+    set_tests_properties(Integration.simg4ox_charged_threads.optical_batches PROPERTIES
+        LABELS "integration;multithread;timing" TIMEOUT 600)
     add_test(
         NAME Integration.simg4ox_charged_threads.debug_record_slices
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_simg4ox_record_slices.py

@@ -17,6 +17,11 @@ def check_options(binary):
         (["--gpu-timeout", "0"], "--gpu-timeout must be positive and finite"),
         (["--gpu-timeout", "nan"], "--gpu-timeout must be positive and finite"),
         (["--gpu-timeout", "1e20"], "--gpu-timeout exceeds the representable clock interval"),
+        (["--gpu-batch-events", "0"], "--gpu-batch-events must be positive"),
+        (["--optical-cpu-percent", "101"], "--optical-cpu-percent must be in [0, 100]"),
+        (["--optical-cpu-percent", "-1"], "--optical-cpu-percent must be in [0, 100]"),
+        (["--particle", "e-", "--optical-cpu-percent", "50"], "require --particle and --gpu-dispatch threads"),
+        (["-t", "2", "--gpu-dispatch", "threads", "--gpu-batch-events", "2"], "require --particle"),
     ):
         result = subprocess.run([binary, *args], env=env, capture_output=True, text=True, timeout=15)
         assert result.returncode == 1 and diagnosis in result.stderr, (args, result.stderr)

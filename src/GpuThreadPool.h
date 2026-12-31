@@ -38,16 +38,16 @@ GpuEventResult SimulateGpuEvent(int event_id, const EventBuffer* buffer, std::un
 class GpuThreadPool
 {
   public:
-    explicit GpuThreadPool(const std::vector<GpuDevice>& devices);
+    GpuThreadPool(const std::vector<GpuDevice>& devices, size_t batch_events);
     ~GpuThreadPool();
 
     /** Start a new run after the previous run has drained. */
     void BeginRun(EventTimingRecorder* master);
     /** Transfer an event at its Geant4 boundary. A full queue applies backpressure. */
-    void Submit(EventBuffer buffer, size_t g4_hits, EventTimingRecorder* producer);
+    void Submit(EventBuffer buffer, size_t photons, size_t g4_hits, EventTimingRecorder* producer);
     bool Failed();
-    /** Wait for all submissions, merge GPU timings and return hits in event order. */
-    std::unique_ptr<NP> FinishRun(EventTimingRecorder* master);
+    /** Drain partial batches, merge GPU timings and return results keyed by event ID. */
+    std::map<int, GpuEventResult> FinishRun(EventTimingRecorder* master);
     /** Join all workers after the final run has drained and report shutdown failures. */
     void Close();
 
@@ -55,6 +55,7 @@ class GpuThreadPool
     struct Job
     {
         EventBuffer                                     buffer;
+        size_t                                          photons;
         size_t                                          g4_hits;
         size_t                                          required_slots;
         std::optional<EventTimingRecorder::QueuedEvent> timing;
@@ -67,11 +68,14 @@ class GpuThreadPool
         std::optional<EventTimingRecorder> timing;
     };
 
+    std::vector<Job> TakeBatch(size_t max_slots, size_t max_gensteps);
+    static std::vector<GpuEventResult> SimulateBatch(const std::vector<Job>& jobs, EventTimingRecorder* timing);
     void Serve(int ordinal);
     void Stop();
     void Fail(std::exception_ptr error);
 
     std::vector<Device>           devices_;
+    const size_t                  batch_events_;
     std::vector<std::thread>      threads_;
     std::deque<Job>               pending_;
     std::map<int, GpuEventResult> results_;
@@ -79,6 +83,7 @@ class GpuThreadPool
     std::condition_variable       changed_;
     size_t                        ready_{};
     size_t                        active_{};
+    bool                          draining_{};
     bool                          stopping_{};
     std::exception_ptr            error_;
 };
