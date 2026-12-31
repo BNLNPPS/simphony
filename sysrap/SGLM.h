@@ -52,22 +52,6 @@ renders to match closely. This follows the technique used in okc/Camera.cc.
 * TODO: flipping between raytrace and raster with C:CUDA key looses quaternion rotation causing jump back
 
 
-SGLM.h tests
---------------
-
-SGLMTest.cc
-   check a few statics, standardly built
-
-SGLM_test.{sh,cc}
-   standalone test for a few SGLM methods
-
-SGLM_set_frame_test.{sh,cc}
-   loads sframe into SGLM and dumps
-
-SGLM_frame_targetting_test.{sh,cc}
-   compares SGLM A,B from two different center_extent frames a,b
-
-
 Review coordinate systems, following along the below description
 -----------------------------------------------------------------
 
@@ -75,8 +59,7 @@ Review coordinate systems, following along the below description
 * https://learnopengl.com/Getting-started/Camera
 * https://feepingcreature.github.io/math.html
 
-OpenGL coordinate systems
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+### OpenGL coordinate systems
 
 Right hand systems:
 
@@ -274,11 +257,15 @@ inline std::string SGLM_Option::desc() const
     return str ;
 }
 
-
-
-
-
-
+/**
+ * @brief Computes the camera basis and projection transforms for a view.
+ *
+ * @par Camera tests
+ * - `SGLMTest.cc` exercises vector settings and matrix conversions under CTest.
+ * - `SGLM_test.cc` exercises camera controls and prints view and projection diagnostics.
+ * - `SGLM_set_frame_test.cc` loads a saved frame and writes the camera description.
+ * - `SGLM_frame_targetting_test.cc` compares projection matrices for two frame extents.
+ */
 struct SYSRAP_API SGLM : public SCMD
 {
     static SGLM* INSTANCE ;

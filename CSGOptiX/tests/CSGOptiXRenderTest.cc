@@ -1,31 +1,14 @@
 /**
-CSGOptiXRenderTest
-====================
-
-For a simpler alternative see CSGOptiXRMTest.cc
-
-This executable is typically run via cxr_*.sh specialized bash scripts 
-each dedicated to different types of renders. 
-The scripts control what this executable does and where it writes via envvars.  
-See CSGOptiX/index.rst for details on the scripts. 
-
-With option --arglist /path/to/arglist.txt each line of the arglist file 
-is taken as an MOI specifying the center_extent box to target. 
-Without an --arglist option the MOI envvar or default value  "sWorld:0:0" 
-is used to set the viewpoint target box.
-
-important envvars
-
-MOI 
-    specifies the viewpoint target box, default "sWorld:0:0" 
-TOP
-    selects the part of the geometry to use, default i0 
-CFBASE
-    directory to load the CSGFoundry geometry from, default "$TMP/CSG_GGeo" 
-
-    NB CFBASE is now only used as an override (eg for demo geometry) 
-    when not rendering the standard OPTICKS_KEY geometry which is now located inside geocache.
-**/
+ * @file
+ * @brief Renders selected views of a loaded CSGFoundry.
+ *
+ * Set `MOI` to choose a single frame (default `sWorld:0:0`), or set
+ * `OPTICKS_ARGLIST_PATH` to a file with one frame specification per line.
+ * In a target such as `sWorld:0:0`, the fields select the solid name,
+ * logical-volume ordinal, and repeat ordinal. A solid selection
+ * (`OPTICKS_SOLID_SELECTION`) frames the selected solids together.
+ * For the minimal single-image example, see CSGOptiX::RenderMain().
+ */
 
 #include <algorithm>
 #include <iterator>

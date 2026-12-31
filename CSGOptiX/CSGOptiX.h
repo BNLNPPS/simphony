@@ -1,11 +1,4 @@
 #pragma once
-/**
-CSGOptiX.h
-===========
-
-
-
-**/
 
 #include <vector>
 #include <string>
@@ -48,6 +41,16 @@ struct Frame ;
 
 #include "SSimulator.h"
 
+/**
+ * @brief Launches OptiX rendering, geometry probes (simtrace), and photon transport.
+ *
+ * PIP builds the pipeline from the PTX compiled from `CSGOptiX.cu`.
+ * SBT builds acceleration structures for the CSGFoundry geometry and binds
+ * analytic primitives and triangle meshes to their hit programs. Params
+ * carries the traversable handle and mode-specific inputs to the device.
+ * Rendering writes pixels to Frame. For photon transport, QSim prepares
+ * the event through QEvt and invokes the simulation launch.
+ */
 struct CSGOPTIX_API CSGOptiX : public SSimulator
 {
     friend struct QSim ;
@@ -58,10 +61,12 @@ struct CSGOPTIX_API CSGOptiX : public SSimulator
     static CSGOptiX*   Get();
     static int         Version();
 
-    static int         RenderMain();    // used by tests/CSGOptiXRdrTest.cc
-    static int         SimtraceMain();  // used by tests/CSGOptiXTMTest.cc
-    static int         SimulateMain();  // used by tests/CSGOptiXSMTest.cc
-
+    /// Render one image (CSGOptiXRMTest).
+    static int RenderMain();
+    /// Trace geometry intersections for event zero (CSGOptiXTMTest).
+    static int SimtraceMain();
+    /// Simulate the configured number of events (CSGOptiXSMTest).
+    static int SimulateMain();
 
     static const char* Desc();
 
